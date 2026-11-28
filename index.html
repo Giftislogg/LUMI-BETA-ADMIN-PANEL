@@ -61,7 +61,20 @@
           <h2>Live Overview &amp; Retention</h2>
           <p class="analytics-meta" id="analyticsMeta">Connecting to live Firestore streams...</p>
         </div>
-        <button type="button" class="btn btn-primary btn-small" id="refreshAnalytics">Sync Now</button>
+        <div class="toolbar-actions">
+          <div class="auto-refresh-control">
+            <label for="autoRefreshSelect" class="auto-refresh-label">Auto-Refresh</label>
+            <select id="autoRefreshSelect" class="auto-refresh-select">
+              <option value="0">Off</option>
+              <option value="10">10s</option>
+              <option value="30" selected>30s</option>
+              <option value="60">60s</option>
+            </select>
+            <span class="auto-refresh-countdown" id="autoRefreshCountdown">30s</span>
+          </div>
+          <button type="button" class="btn btn-primary btn-small" id="refreshAnalytics">Sync Now</button>
+          <button type="button" class="btn btn-danger btn-small" id="clearTelemetryBtn">Clear Data</button>
+        </div>
       </div>
       <div id="analyticsStatus" class="status-msg"></div>
 
@@ -387,7 +400,10 @@
           <h2>Tester Reviews &amp; Feedback Inbox</h2>
           <p class="analytics-meta" id="feedbackMeta">Live subscription to anonymous <code>beta_feedback</code> submissions.</p>
         </div>
-        <button type="button" class="btn btn-primary btn-small" id="refreshFeedback">Sync Inbox</button>
+        <div class="toolbar-actions">
+          <button type="button" class="btn btn-primary btn-small" id="refreshFeedback">Sync Inbox</button>
+          <button type="button" class="btn btn-danger btn-small" id="clearFeedbackBtn">Clear All</button>
+        </div>
       </div>
 
       <div class="feedback-summary">
@@ -452,6 +468,8 @@
       fetchBetaFeedback,
       subscribeBetaFeedback,
       deleteBetaFeedback,
+      clearAllDailyPings,
+      clearAllBetaFeedback,
       fetchTasteGroupPulse,
       formatDurationHuman,
       toMillis,
@@ -626,37 +644,128 @@
         500
       );
 
-      // Refresh live 5m active window every 30s
+      // Refresh live 5m active window & load default Taste Pulse
       loadTastePulse('global');
+      markSyncedNow();
     }
-
-    setInterval(() => {
-      if (currentUser && latestPings.length) {
-        recomputeAndRenderAnalytics();
-      }
-    }, 30000);
 
     // ===== ANALYTICS & INTELLIGENCE RENDERING =====
     const analyticsMeta = document.getElementById('analyticsMeta');
     const analyticsStatus = document.getElementById('analyticsStatus');
     const installSearchInput = document.getElementById('installSearchInput');
     const refreshAnalyticsBtn = document.getElementById('refreshAnalytics');
+    const clearTelemetryBtn = document.getElementById('clearTelemetryBtn');
+    const autoRefreshSelect = document.getElementById('autoRefreshSelect');
+    const autoRefreshCountdown = document.getElementById('autoRefreshCountdown');
+    const liveSyncText = document.getElementById('liveSyncText');
 
-    refreshAnalyticsBtn.addEventListener('click', async () => {
-      refreshAnalyticsBtn.disabled = true;
-      refreshAnalyticsBtn.textContent = 'Syncing...';
-      clearStatus(analyticsStatus);
+    let lastSyncedLabel = 'Connecting...';
+    let autoRefreshSec = Number(localStorage.getItem('lumi_auto_refresh_sec') ?? 30);
+    if (![0, 10, 30, 60].includes(autoRefreshSec)) autoRefreshSec = 30;
+    autoRefreshSelect.value = String(autoRefreshSec);
+    let secondsRemaining = autoRefreshSec;
+    let isSyncingNow = false;
+
+    function markSyncedNow() {
+      lastSyncedLabel = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+      updateSyncIndicators();
+    }
+
+    function updateSyncIndicators() {
+      if (autoRefreshSec === 0) {
+        autoRefreshCountdown.textContent = 'Paused';
+        liveSyncText.textContent = `Live Stream • ${lastSyncedLabel}`;
+      } else {
+        autoRefreshCountdown.textContent = `${secondsRemaining}s`;
+        liveSyncText.textContent = `Auto ${autoRefreshSec}s • ${lastSyncedLabel}`;
+      }
+    }
+
+    async function syncAllTelemetry(manual = false) {
+      if (!currentUser || isSyncingNow) return;
+      isSyncingNow = true;
+      if (manual) {
+        refreshAnalyticsBtn.disabled = true;
+        refreshAnalyticsBtn.textContent = 'Syncing...';
+        clearStatus(analyticsStatus);
+      }
       try {
         const [pings, fb] = await Promise.all([fetchDailyPings(2000), fetchBetaFeedback(500)]);
         latestPings = pings;
         latestFeedback = fb;
+        markSyncedNow();
         recomputeAndRenderAnalytics();
         renderFeedbackInbox();
       } catch (err) {
-        showStatus(analyticsStatus, 'Manual sync failed: ' + (err?.message || 'Unknown error'), 'error');
+        if (manual) {
+          showStatus(analyticsStatus, 'Sync failed: ' + (err?.message || 'Unknown error'), 'error');
+        }
       } finally {
-        refreshAnalyticsBtn.disabled = false;
-        refreshAnalyticsBtn.textContent = 'Sync Now';
+        isSyncingNow = false;
+        secondsRemaining = autoRefreshSec;
+        updateSyncIndicators();
+        if (manual) {
+          refreshAnalyticsBtn.disabled = false;
+          refreshAnalyticsBtn.textContent = 'Sync Now';
+        }
+      }
+    }
+
+    autoRefreshSelect.addEventListener('change', () => {
+      autoRefreshSec = Number(autoRefreshSelect.value) || 0;
+      localStorage.setItem('lumi_auto_refresh_sec', String(autoRefreshSec));
+      secondsRemaining = autoRefreshSec;
+      updateSyncIndicators();
+    });
+
+    setInterval(() => {
+      if (!currentUser) return;
+      if (autoRefreshSec === 0) {
+        updateSyncIndicators();
+        return;
+      }
+      secondsRemaining -= 1;
+      if (secondsRemaining <= 0) {
+        syncAllTelemetry(false);
+      } else {
+        updateSyncIndicators();
+      }
+    }, 1000);
+
+    refreshAnalyticsBtn.addEventListener('click', () => syncAllTelemetry(true));
+
+    clearTelemetryBtn.addEventListener('click', async () => {
+      clearStatus(analyticsStatus);
+      if (clearTelemetryBtn.dataset.confirm !== 'true') {
+        clearTelemetryBtn.dataset.confirm = 'true';
+        clearTelemetryBtn.textContent = 'Confirm Clear?';
+        setTimeout(() => {
+          if (clearTelemetryBtn.isConnected && clearTelemetryBtn.dataset.confirm === 'true') {
+            delete clearTelemetryBtn.dataset.confirm;
+            clearTelemetryBtn.textContent = 'Clear Data';
+          }
+        }, 4000);
+        return;
+      }
+
+      delete clearTelemetryBtn.dataset.confirm;
+      clearTelemetryBtn.disabled = true;
+      clearTelemetryBtn.textContent = 'Clearing...';
+      try {
+        const deleted = await clearAllDailyPings();
+        latestPings = [];
+        markSyncedNow();
+        recomputeAndRenderAnalytics();
+        showStatus(
+          analyticsStatus,
+          `Cleared ${deleted} daily ping record(s) from Firestore. Fresh app statistics will appear as devices ping.`,
+          'success'
+        );
+      } catch (err) {
+        showStatus(analyticsStatus, 'Clear failed: ' + (err?.message || 'Unknown error'), 'error');
+      } finally {
+        clearTelemetryBtn.disabled = false;
+        clearTelemetryBtn.textContent = 'Clear Data';
       }
     });
 
@@ -665,7 +774,7 @@
       latestAnalytics = a;
       const total = a.totalUniqueInstalls;
 
-      analyticsMeta.textContent = `Live from ${a.totalPingsCount} daily ping doc(s) across ${total} unique install(s) • Today UTC: ${a.todayUtcKey} • Latest data: ${a.latestDauDate || 'None'}`;
+      analyticsMeta.textContent = `Live from ${a.totalPingsCount} daily ping doc(s) across ${total} unique install(s) • Today UTC: ${a.todayUtcKey} • Latest data: ${a.latestDauDate || 'None'} • Synced ${lastSyncedLabel}`;
 
       document.getElementById('metricActiveNow').textContent = a.activeRightNowEstimate;
       document.getElementById('metricHeartbeatsSub').textContent = `${a.totalHeartbeats} live heartbeats logged`;
@@ -1173,6 +1282,7 @@
     const feedbackStatus = document.getElementById('feedbackStatus');
     const feedbackCardsGrid = document.getElementById('feedbackCardsGrid');
     const refreshFeedbackBtn = document.getElementById('refreshFeedback');
+    const clearFeedbackBtn = document.getElementById('clearFeedbackBtn');
 
     refreshFeedbackBtn.addEventListener('click', async () => {
       refreshFeedbackBtn.disabled = true;
@@ -1180,6 +1290,7 @@
       clearStatus(feedbackStatus);
       try {
         latestFeedback = await fetchBetaFeedback(500);
+        markSyncedNow();
         recomputeAndRenderAnalytics();
         renderFeedbackInbox();
       } catch (err) {
@@ -1187,6 +1298,38 @@
       } finally {
         refreshFeedbackBtn.disabled = false;
         refreshFeedbackBtn.textContent = 'Sync Inbox';
+      }
+    });
+
+    clearFeedbackBtn.addEventListener('click', async () => {
+      clearStatus(feedbackStatus);
+      if (clearFeedbackBtn.dataset.confirm !== 'true') {
+        clearFeedbackBtn.dataset.confirm = 'true';
+        clearFeedbackBtn.textContent = 'Confirm Clear?';
+        setTimeout(() => {
+          if (clearFeedbackBtn.isConnected && clearFeedbackBtn.dataset.confirm === 'true') {
+            delete clearFeedbackBtn.dataset.confirm;
+            clearFeedbackBtn.textContent = 'Clear All';
+          }
+        }, 4000);
+        return;
+      }
+
+      delete clearFeedbackBtn.dataset.confirm;
+      clearFeedbackBtn.disabled = true;
+      clearFeedbackBtn.textContent = 'Clearing...';
+      try {
+        const deleted = await clearAllBetaFeedback();
+        latestFeedback = [];
+        markSyncedNow();
+        recomputeAndRenderAnalytics();
+        renderFeedbackInbox();
+        showStatus(feedbackStatus, `Cleared ${deleted} feedback submission(s) from Firestore.`, 'success');
+      } catch (err) {
+        showStatus(feedbackStatus, 'Clear failed: ' + (err?.message || 'Unknown error'), 'error');
+      } finally {
+        clearFeedbackBtn.disabled = false;
+        clearFeedbackBtn.textContent = 'Clear All';
       }
     });
 

@@ -512,6 +512,59 @@ code {
   margin-top: 0.25rem;
 }
 
+.toolbar-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.65rem;
+}
+
+.auto-refresh-control {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.3rem 0.65rem;
+  background: var(--surface-quiet);
+  border: 2px solid var(--border);
+  border-radius: 14px;
+  box-shadow: 0 3px 0 var(--card-lip);
+}
+
+.auto-refresh-label {
+  font-family: "Nunito", sans-serif;
+  font-size: 0.74rem;
+  font-weight: 900;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--muted);
+}
+
+.auto-refresh-select {
+  background: var(--card);
+  color: var(--text);
+  border: 1.5px solid var(--border);
+  border-radius: 10px;
+  padding: 0.22rem 0.5rem;
+  font-family: "Nunito", sans-serif;
+  font-size: 0.78rem;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.auto-refresh-select:focus {
+  outline: none;
+  border-color: var(--lemon);
+}
+
+.auto-refresh-countdown {
+  font-family: "Nunito", sans-serif;
+  font-size: 0.75rem;
+  font-weight: 900;
+  color: var(--accent-text);
+  min-width: 2.3rem;
+  text-align: right;
+}
+
 /* Hero KPI Strip */
 .kpi-hero-grid {
   display: grid;

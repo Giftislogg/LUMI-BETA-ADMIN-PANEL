@@ -21,6 +21,7 @@ import {
   limit,
   serverTimestamp,
   deleteDoc,
+  writeBatch,
 } from "firebase/firestore";
 
 const appletModules = import.meta.glob("./firebase-applet-config.json", { eager: true });
@@ -274,6 +275,46 @@ export async function deleteBetaFeedback(feedbackId) {
   const path = `beta_feedback/${feedbackId}`;
   try {
     await deleteDoc(doc(db, "beta_feedback", feedbackId));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, path);
+  }
+}
+
+export async function clearAllDailyPings() {
+  const { db } = getLumiFirebaseServices();
+  const path = "beta_daily_pings";
+  let deletedCount = 0;
+  try {
+    while (true) {
+      const snap = await getDocs(query(collection(db, path), limit(450)));
+      if (snap.empty) break;
+      const batch = writeBatch(db);
+      snap.docs.forEach((d) => batch.delete(d.ref));
+      await batch.commit();
+      deletedCount += snap.size;
+      if (snap.size < 450) break;
+    }
+    return deletedCount;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, path);
+  }
+}
+
+export async function clearAllBetaFeedback() {
+  const { db } = getLumiFirebaseServices();
+  const path = "beta_feedback";
+  let deletedCount = 0;
+  try {
+    while (true) {
+      const snap = await getDocs(query(collection(db, path), limit(450)));
+      if (snap.empty) break;
+      const batch = writeBatch(db);
+      snap.docs.forEach((d) => batch.delete(d.ref));
+      await batch.commit();
+      deletedCount += snap.size;
+      if (snap.size < 450) break;
+    }
+    return deletedCount;
   } catch (err) {
     handleFirestoreError(err, OperationType.DELETE, path);
   }
