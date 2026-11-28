@@ -222,6 +222,8 @@
         <div class="pulse-search-row" style="margin-top:0.85rem;">
           <input type="text" id="pulseGroupInput" class="input" style="max-width:300px;" value="global" placeholder="Genre key (e.g. amapiano, afrobeats)" />
           <button type="button" class="btn btn-primary btn-small" id="pulseLookupBtn">Lookup Genre Pulse</button>
+          <button type="button" class="btn btn-warning btn-small" id="pulseClearQueriesBtn">Clear Searches in DB</button>
+          <button type="button" class="btn btn-danger btn-small" id="pulseDeleteBtn">Delete Pulse Doc</button>
         </div>
         <div class="preset-chips">
           <button type="button" class="preset-chip" data-pulse="global">global</button>
@@ -471,6 +473,8 @@
       clearAllDailyPings,
       clearAllBetaFeedback,
       fetchTasteGroupPulse,
+      clearTastePulseQueries,
+      deleteTasteGroupPulse,
       formatDurationHuman,
       formatRelativeTime,
       toMillis,
@@ -783,7 +787,7 @@
       analyticsMeta.textContent = `Live from ${a.totalPingsCount} daily ping doc(s) across ${total} unique install(s) • Latest ping: ${latestPingStr} • Synced ${lastSyncedLabel}`;
 
       document.getElementById('metricActiveNow').textContent = a.activeRightNowEstimate;
-      document.getElementById('metricHeartbeatsSub').textContent = `${a.totalHeartbeats} 90s heartbeats • Last ping: ${a.latestPingAgeLabel}`;
+      document.getElementById('metricHeartbeatsSub').textContent = `${a.activeLast30mCount} in 30m • ${a.totalHeartbeats} 90s heartbeats • Last ping: ${a.latestPingAgeLabel}`;
 
       document.getElementById('metricDauToday').textContent = a.activeTodayCount;
       document.getElementById('metricDauLatestSub').textContent = a.latestDauDate
@@ -961,6 +965,8 @@
     // Taste Group Pulse Inspector
     const pulseGroupInput = document.getElementById('pulseGroupInput');
     const pulseLookupBtn = document.getElementById('pulseLookupBtn');
+    const pulseClearQueriesBtn = document.getElementById('pulseClearQueriesBtn');
+    const pulseDeleteBtn = document.getElementById('pulseDeleteBtn');
     const pulseStatus = document.getElementById('pulseStatus');
     const pulseResultContainer = document.getElementById('pulseResultContainer');
 
@@ -985,10 +991,12 @@
           return `<div class="pulse-col"><h4>${title}</h4><ul class="pulse-list">${li}</ul></div>`;
         };
         const updatedStr = pulse.updatedAt ? new Date(toMillis(pulse.updatedAt)).toLocaleString() : 'Unknown';
+        const storedQueriesCount = Array.isArray(pulse.topQueries) ? pulse.topQueries.length : 0;
         pulseResultContainer.innerHTML = `
           <div style="display:flex;flex-wrap:wrap;gap:0.6rem;align-items:center;margin-bottom:0.5rem;">
             <span class="rank-pill top">Group: ${escapeHtml(pulse.groupKey || pulse.id)}</span>
             <span class="rank-pill">Samples: ${Number(pulse.sampleCount || 0)}</span>
+            <span class="rank-pill">Stored searches in DB: ${storedQueriesCount}</span>
             <span style="font-size:0.78rem;color:var(--dim);">Updated: ${escapeHtml(updatedStr)}</span>
           </div>
           <div class="pulse-grid">
@@ -1004,6 +1012,69 @@
     }
 
     pulseLookupBtn.addEventListener('click', () => loadTastePulse(pulseGroupInput.value));
+
+    pulseClearQueriesBtn.addEventListener('click', async () => {
+      clearStatus(pulseStatus);
+      const cleanKey = (pulseGroupInput.value || 'global').trim();
+      if (pulseClearQueriesBtn.dataset.confirm !== 'true') {
+        pulseClearQueriesBtn.dataset.confirm = 'true';
+        pulseClearQueriesBtn.textContent = 'Confirm Clear Searches?';
+        setTimeout(() => {
+          if (pulseClearQueriesBtn.isConnected && pulseClearQueriesBtn.dataset.confirm === 'true') {
+            delete pulseClearQueriesBtn.dataset.confirm;
+            pulseClearQueriesBtn.textContent = 'Clear Searches in DB';
+          }
+        }, 4000);
+        return;
+      }
+      delete pulseClearQueriesBtn.dataset.confirm;
+      pulseClearQueriesBtn.disabled = true;
+      pulseClearQueriesBtn.textContent = 'Clearing...';
+      try {
+        const updated = await clearTastePulseQueries(cleanKey);
+        if (!updated) {
+          showStatus(pulseStatus, `No taste_group_pulse/${cleanKey} document exists to clear.`, 'error');
+        } else {
+          showStatus(pulseStatus, `Cleared saved search queries (topQueries) from taste_group_pulse/${cleanKey} in Firestore.`, 'success');
+          await loadTastePulse(cleanKey);
+        }
+      } catch (err) {
+        showStatus(pulseStatus, 'Clear searches failed: ' + (err?.message || 'Unknown error'), 'error');
+      } finally {
+        pulseClearQueriesBtn.disabled = false;
+        pulseClearQueriesBtn.textContent = 'Clear Searches in DB';
+      }
+    });
+
+    pulseDeleteBtn.addEventListener('click', async () => {
+      clearStatus(pulseStatus);
+      const cleanKey = (pulseGroupInput.value || 'global').trim();
+      if (pulseDeleteBtn.dataset.confirm !== 'true') {
+        pulseDeleteBtn.dataset.confirm = 'true';
+        pulseDeleteBtn.textContent = 'Confirm Delete Doc?';
+        setTimeout(() => {
+          if (pulseDeleteBtn.isConnected && pulseDeleteBtn.dataset.confirm === 'true') {
+            delete pulseDeleteBtn.dataset.confirm;
+            pulseDeleteBtn.textContent = 'Delete Pulse Doc';
+          }
+        }, 4000);
+        return;
+      }
+      delete pulseDeleteBtn.dataset.confirm;
+      pulseDeleteBtn.disabled = true;
+      pulseDeleteBtn.textContent = 'Deleting...';
+      try {
+        await deleteTasteGroupPulse(cleanKey);
+        showStatus(pulseStatus, `Deleted taste_group_pulse/${cleanKey} from Firestore.`, 'success');
+        await loadTastePulse(cleanKey);
+      } catch (err) {
+        showStatus(pulseStatus, 'Delete failed: ' + (err?.message || 'Unknown error'), 'error');
+      } finally {
+        pulseDeleteBtn.disabled = false;
+        pulseDeleteBtn.textContent = 'Delete Pulse Doc';
+      }
+    });
+
     document.querySelectorAll('[data-pulse]').forEach((btn) => {
       btn.addEventListener('click', () => loadTastePulse(btn.dataset.pulse));
     });

@@ -332,10 +332,56 @@ export async function fetchTasteGroupPulse(groupKey = "global") {
       .slice(0, 36) || "global";
   const path = `taste_group_pulse/${normalized}`;
   try {
-    const snap = await getDoc(doc(db, "taste_group_pulse", normalized));
+    const snap = await getDocFromServer(doc(db, "taste_group_pulse", normalized));
     return snap.exists() ? { id: snap.id, ...snap.data() } : null;
   } catch (err) {
     handleFirestoreError(err, OperationType.GET, path);
+  }
+}
+
+export async function clearTastePulseQueries(groupKey = "global") {
+  const { db } = getLumiFirebaseServices();
+  const normalized =
+    String(groupKey || "global")
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9_]/g, "_")
+      .replace(/^_+|_+$/g, "")
+      .slice(0, 36) || "global";
+  const path = `taste_group_pulse/${normalized}`;
+  try {
+    const ref = doc(db, "taste_group_pulse", normalized);
+    const snap = await getDocFromServer(ref);
+    if (!snap.exists()) return false;
+    const existing = snap.data();
+    await setDoc(ref, {
+      groupKey: normalized,
+      topArtists: Array.isArray(existing.topArtists) ? existing.topArtists.slice(0, 15) : [],
+      topQueries: [],
+      topTracks: Array.isArray(existing.topTracks) ? existing.topTracks.slice(0, 15) : [],
+      sampleCount: Math.max(1, Math.min(10000000, Number(existing.sampleCount) || 1)),
+      updatedAt: serverTimestamp(),
+    });
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}
+
+export async function deleteTasteGroupPulse(groupKey = "global") {
+  const { db } = getLumiFirebaseServices();
+  const normalized =
+    String(groupKey || "global")
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9_]/g, "_")
+      .replace(/^_+|_+$/g, "")
+      .slice(0, 36) || "global";
+  const path = `taste_group_pulse/${normalized}`;
+  try {
+    await deleteDoc(doc(db, "taste_group_pulse", normalized));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, path);
   }
 }
 
@@ -375,14 +421,18 @@ export function computeBetaAnalytics(pings = [], feedbackList = [], nowMs = Date
   const pingsByDate = {};
   const installMap = new Map();
   const liveActiveInstalls = new Set();
+  const live30mInstalls = new Set();
 
   let totalForegroundSeconds = 0;
   let totalPlayTimeSeconds = 0;
+  let foregroundReportingPings = 0;
+  let playReportingPings = 0;
   let totalHeartbeats = 0;
   let latestPingUpdatedAtMs = 0;
 
   const todayKey = new Date(nowMs).toISOString().slice(0, 10);
   const fiveMinutesAgoMs = nowMs - 5 * 60 * 1000;
+  const thirtyMinutesAgoMs = nowMs - 30 * 60 * 1000;
 
   for (const p of pings) {
     const installKey = p.installId || p.id || "unknown";
@@ -396,6 +446,8 @@ export function computeBetaAnalytics(pings = [], feedbackList = [], nowMs = Date
     const dayForeground = Math.max(0, Number(p.timeSpentSeconds || 0));
     const dayPlay = Math.max(0, Number(p.activePlaySeconds || 0));
     const dayHeartbeats = Math.max(0, Number(p.heartbeatCount || 0));
+    if (typeof p.timeSpentSeconds === "number") foregroundReportingPings += 1;
+    if (typeof p.activePlaySeconds === "number") playReportingPings += 1;
     totalForegroundSeconds += dayForeground;
     totalPlayTimeSeconds += dayPlay;
     totalHeartbeats += dayHeartbeats;
@@ -408,6 +460,9 @@ export function computeBetaAnalytics(pings = [], feedbackList = [], nowMs = Date
 
     if (p.installId && updatedAtMs >= fiveMinutesAgoMs) {
       liveActiveInstalls.add(p.installId);
+    }
+    if (p.installId && updatedAtMs >= thirtyMinutesAgoMs) {
+      live30mInstalls.add(p.installId);
     }
 
     const favGenres = Array.isArray(p.favoriteGenres)
@@ -647,15 +702,20 @@ export function computeBetaAnalytics(pings = [], feedbackList = [], nowMs = Date
     latestDauDate,
     latestDauCount,
     activeRightNowEstimate: liveActiveInstalls.size,
+    activeLast30mCount: live30mInstalls.size,
     returningUsersCount,
     returningInstallsCount: returningUsersCount,
     returnRatePercent,
     dailyActiveUsers,
     pingsByDate,
     totalForegroundSeconds,
-    avgForegroundSecondsPerPing: pingCount ? Math.round(totalForegroundSeconds / pingCount) : 0,
+    avgForegroundSecondsPerPing: foregroundReportingPings
+      ? Math.round(totalForegroundSeconds / foregroundReportingPings)
+      : 0,
     totalPlayTimeSeconds,
-    avgPlaySecondsPerPing: pingCount ? Math.round(totalPlayTimeSeconds / pingCount) : 0,
+    avgPlaySecondsPerPing: playReportingPings
+      ? Math.round(totalPlayTimeSeconds / playReportingPings)
+      : 0,
     totalHeartbeats,
     totalSessions,
     avgSessionsPerInstall: uniqueCount ? Number((totalSessions / uniqueCount).toFixed(1)) : 0,
