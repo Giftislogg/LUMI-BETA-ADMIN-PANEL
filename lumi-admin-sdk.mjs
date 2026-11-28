@@ -1,5 +1,12 @@
 import { initializeApp, getApps } from "firebase/app";
-import { getAuth, GoogleAuthProvider, signInWithPopup, getRedirectResult, signOut, onAuthStateChanged } from "firebase/auth";
+import {
+  getAuth,
+  GoogleAuthProvider,
+  signInWithPopup,
+  getRedirectResult,
+  signOut,
+  onAuthStateChanged,
+} from "firebase/auth";
 import {
   getFirestore,
   doc,
@@ -13,12 +20,14 @@ import {
   query,
   limit,
   serverTimestamp,
-  deleteDoc
+  deleteDoc,
 } from "firebase/firestore";
+
 const appletModules = import.meta.glob("./firebase-applet-config.json", { eager: true });
 const appletConfig = appletModules["./firebase-applet-config.json"]?.default || {};
 import legacyConfig from "./firebase-config.json";
 
+// Browser/Vite-safe constants mirrored from firebase-applet-config.json + firebase-config.json
 export const LUMI_FIREBASE_CONFIG = {
   apiKey: import.meta.env?.VITE_FIREBASE_API_KEY || appletConfig.apiKey || legacyConfig.apiKey,
   authDomain: appletConfig.authDomain || legacyConfig.authDomain,
@@ -28,8 +37,11 @@ export const LUMI_FIREBASE_CONFIG = {
   ...(appletConfig.appId ? { appId: appletConfig.appId } : {}),
 };
 
-export const FIRESTORE_DATABASE_ID = appletConfig.firestoreDatabaseId || legacyConfig.firestoreDatabaseId;
-export const ADMIN_EMAIL = legacyConfig.adminEmail;
+export const FIRESTORE_DATABASE_ID =
+  appletConfig.firestoreDatabaseId ||
+  legacyConfig.firestoreDatabaseId ||
+  "ai-studio-android-lumi-6c0bf2ea-20fa-41fb-b7da-e89eeb10fc37";
+export const ADMIN_EMAIL = legacyConfig.adminEmail || "inammdletye1@gmail.com";
 
 export const OperationType = {
   CREATE: "create",
@@ -60,7 +72,7 @@ export function handleFirestoreError(error, operationType, path) {
     path,
   };
   console.error("Firestore Error: ", JSON.stringify(errInfo));
-  throw new Error(JSON.stringify(errInfo));
+  throw new Error(error instanceof Error ? error.message : JSON.stringify(errInfo));
 }
 
 export function getLumiFirebaseServices() {
@@ -94,7 +106,7 @@ export async function signInAdminWithGoogle() {
   const provider = new GoogleAuthProvider();
   provider.setCustomParameters({ login_hint: ADMIN_EMAIL, prompt: "select_account" });
 
-  // Call signInWithPopup immediately without prior await so browser keeps click user-gesture
+  // Call signInWithPopup synchronously in click handler to preserve browser user gesture
   inFlightSignInPromise = signInWithPopup(auth, provider)
     .then((cred) => cred.user)
     .finally(() => {
@@ -149,22 +161,31 @@ export async function saveBetaControl({
   enabled,
   blocking,
   minSupportedVersionCode = 0,
-  title = "Thank You for Beta Testing Lumi",
-  message = "Thank you for using LUMI. This was a beta version test. You can get the final release here.",
+  title = "Lumi Update Available",
+  message = "Thank you for using LUMI. A newer version is available here.",
   buttonText = "Get Final Release",
   redirectUrl = "",
 }) {
   const { db } = getLumiFirebaseServices();
   const path = "app_config/beta_control";
+  const cleanUrl = String(redirectUrl || "").trim().slice(0, 500);
+  if (cleanUrl && !cleanUrl.startsWith("https://")) {
+    throw new Error("Redirect URL must be empty or start with https://");
+  }
+  const cleanTitle = String(title || "").trim().slice(0, 120) || "Lumi Update Available";
+  const cleanMessage = String(message || "").trim().slice(0, 600) || "Thank you for using LUMI.";
+  const cleanButton = String(buttonText || "").trim().slice(0, 50) || "Get Final Release";
+  const cleanVersion = Math.max(0, Math.min(100000, Math.round(Number(minSupportedVersionCode) || 0)));
+
   try {
     await setDoc(doc(db, "app_config", "beta_control"), {
       enabled: Boolean(enabled),
       blocking: Boolean(blocking),
-      minSupportedVersionCode: Number(minSupportedVersionCode) || 0,
-      title: String(title).trim().slice(0, 120) || "Thank You for Beta Testing Lumi",
-      message: String(message).trim().slice(0, 600),
-      buttonText: String(buttonText).trim().slice(0, 50) || "Get Final Release",
-      redirectUrl: String(redirectUrl).trim().slice(0, 500),
+      minSupportedVersionCode: cleanVersion,
+      title: cleanTitle,
+      message: cleanMessage,
+      buttonText: cleanButton,
+      redirectUrl: cleanUrl,
       updatedAt: serverTimestamp(),
     });
   } catch (err) {
@@ -173,12 +194,12 @@ export async function saveBetaControl({
 }
 
 export async function triggerEndOfBetaLock({
-  redirectUrl,
-  message = "Thank you for using LUMI. This was a beta version test. You can get the final release here.",
+  redirectUrl = "",
+  message = "Thank you for using LUMI. This test version has concluded — get the latest release here.",
   title = "Final Release Available",
   buttonText = "Get Final Release",
-  minSupportedVersionCode = 20,
-}) {
+  minSupportedVersionCode = 33,
+} = {}) {
   return saveBetaControl({
     enabled: true,
     blocking: true,
@@ -202,6 +223,23 @@ export async function fetchDailyPings(maxRows = 2000) {
   }
 }
 
+export function subscribeDailyPings(onChange, onError, maxRows = 2000) {
+  const { db } = getLumiFirebaseServices();
+  const path = "beta_daily_pings";
+  const q = query(collection(db, path), orderBy("updatedAt", "desc"), limit(maxRows));
+  return onSnapshot(
+    q,
+    (snap) => onChange(snap.docs.map((d) => ({ id: d.id, ...d.data() }))),
+    (err) => {
+      try {
+        handleFirestoreError(err, OperationType.LIST, path);
+      } catch (wrapped) {
+        onError?.(wrapped);
+      }
+    }
+  );
+}
+
 export async function fetchBetaFeedback(maxRows = 500) {
   const { db } = getLumiFirebaseServices();
   const path = "beta_feedback";
@@ -214,6 +252,23 @@ export async function fetchBetaFeedback(maxRows = 500) {
   }
 }
 
+export function subscribeBetaFeedback(onChange, onError, maxRows = 500) {
+  const { db } = getLumiFirebaseServices();
+  const path = "beta_feedback";
+  const q = query(collection(db, path), orderBy("createdAt", "desc"), limit(maxRows));
+  return onSnapshot(
+    q,
+    (snap) => onChange(snap.docs.map((d) => ({ id: d.id, ...d.data() }))),
+    (err) => {
+      try {
+        handleFirestoreError(err, OperationType.LIST, path);
+      } catch (wrapped) {
+        onError?.(wrapped);
+      }
+    }
+  );
+}
+
 export async function deleteBetaFeedback(feedbackId) {
   const { db } = getLumiFirebaseServices();
   const path = `beta_feedback/${feedbackId}`;
@@ -224,28 +279,84 @@ export async function deleteBetaFeedback(feedbackId) {
   }
 }
 
-function timestampToMs(ts) {
+export async function fetchTasteGroupPulse(groupKey = "global") {
+  const { db } = getLumiFirebaseServices();
+  const normalized =
+    String(groupKey || "global")
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9_]/g, "_")
+      .replace(/^_+|_+$/g, "")
+      .slice(0, 36) || "global";
+  const path = `taste_group_pulse/${normalized}`;
+  try {
+    const snap = await getDoc(doc(db, "taste_group_pulse", normalized));
+    return snap.exists() ? { id: snap.id, ...snap.data() } : null;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.GET, path);
+  }
+}
+
+export function formatDurationHuman(totalSeconds = 0) {
+  const secs = Math.max(0, Math.round(Number(totalSeconds) || 0));
+  const h = Math.floor(secs / 3600);
+  const m = Math.floor((secs % 3600) / 60);
+  const s = secs % 60;
+  if (h > 0) return `${h}h ${m}m`;
+  if (m > 0) return `${m}m ${s}s`;
+  return `${s}s`;
+}
+
+export function toMillis(ts) {
   if (!ts) return 0;
   if (typeof ts.toMillis === "function") return ts.toMillis();
   if (typeof ts.seconds === "number") return ts.seconds * 1000;
-  return 0;
+  const parsed = Date.parse(ts);
+  return Number.isNaN(parsed) ? 0 : parsed;
 }
 
-export function computeBetaAnalytics(pings = [], feedbackList = []) {
+export function computeBetaAnalytics(pings = [], feedbackList = [], nowMs = Date.now()) {
   const dauByDate = {};
   const pingsByDate = {};
   const installMap = new Map();
+  const liveActiveInstalls = new Set();
+
+  let totalForegroundSeconds = 0;
+  let totalPlayTimeSeconds = 0;
+  let totalHeartbeats = 0;
+
+  const todayKey = new Date(nowMs).toISOString().slice(0, 10);
+  const fiveMinutesAgoMs = nowMs - 5 * 60 * 1000;
 
   for (const p of pings) {
     const installKey = p.installId || p.id || "unknown";
     const dateKey = p.dateKey || "";
-    const updatedAtMs = timestampToMs(p.updatedAt) || timestampToMs(p.createdAt);
+    const updatedAtMs = toMillis(p.updatedAt) || toMillis(p.createdAt);
+
+    // Daily time & heartbeat counters belong to individual dateKey documents
+    const dayForeground = Math.max(0, Number(p.timeSpentSeconds || 0));
+    const dayPlay = Math.max(0, Number(p.activePlaySeconds || 0));
+    const dayHeartbeats = Math.max(0, Number(p.heartbeatCount || 0));
+    totalForegroundSeconds += dayForeground;
+    totalPlayTimeSeconds += dayPlay;
+    totalHeartbeats += dayHeartbeats;
 
     if (dateKey) {
       dauByDate[dateKey] = dauByDate[dateKey] || new Set();
       dauByDate[dateKey].add(installKey);
       pingsByDate[dateKey] = (pingsByDate[dateKey] || 0) + 1;
     }
+
+    if (p.installId && updatedAtMs >= fiveMinutesAgoMs) {
+      liveActiveInstalls.add(p.installId);
+    }
+
+    const favGenres = Array.isArray(p.favoriteGenres)
+      ? p.favoriteGenres.map((g) => String(g || "").trim()).filter(Boolean)
+      : [];
+    const playGenres = Array.isArray(p.playedGenres)
+      ? p.playedGenres.map((g) => String(g || "").trim()).filter(Boolean)
+      : [];
 
     const existing = installMap.get(installKey);
     if (!existing) {
@@ -254,35 +365,69 @@ export function computeBetaAnalytics(pings = [], feedbackList = []) {
         latestPing: p,
         latestUpdatedMs: updatedAtMs,
         latestDateKey: dateKey,
-        firstSeenDate: dateKey,
+        firstSeenDate: p.firstSeenDateKey || dateKey,
         lastSeenDate: dateKey,
         dates: new Set(dateKey ? [dateKey] : []),
-        usedFloatingOrbEver: Boolean(p.usedFloatingOrb),
+        isReturningFlag: Boolean(p.isReturningUser),
+        maxReturnDays: Number(p.returnDaysCount || 1),
+        usedFloatingOrbEver: Boolean(p.usedFloatingOrb || p.floatingBubbleEnabled),
         usedTripleVolumeEver: Boolean(p.usedTripleVolume),
         isLowEndDevice: Boolean(p.isLowEndDevice),
-        maxSessions: Number(p.sessionCount || 0),
-        maxTracksPlayed: Number(p.tracksPlayedCount || 0),
-        maxDownloads: Number(p.downloadsCount || 0),
-        latestCachedTracks: Number(p.cachedTrackCount || 0),
-        maxStreamErrors: Number(p.streamErrorCount || 0),
+        maxSessions: Math.max(0, Number(p.sessionCount || 0)),
+        maxTracksPlayed: Math.max(0, Number(p.tracksPlayedCount || 0)),
+        maxDownloads: Math.max(0, Number(p.downloadsCount || 0)),
+        latestCachedTracks: Math.max(0, Number(p.cachedTrackCount || 0)),
+        maxStreamErrors: Math.max(0, Number(p.streamErrorCount || 0)),
+        maxFallbacks: Math.max(0, Number(p.fallbackCount || 0)),
+        maxQualityDrops: Math.max(0, Number(p.qualityDropCount || 0)),
+        maxZeroResultSearches: Math.max(0, Number(p.zeroResultSearchCount || 0)),
+        maxVolumeSuppressions: Math.max(0, Number(p.volumeSuppressionCount || 0)),
+        totalForegroundSeconds: dayForeground,
+        totalPlayTimeSeconds: dayPlay,
+        totalHeartbeats: dayHeartbeats,
+        favoriteGenresSet: new Set(favGenres),
+        playedGenresSet: new Set(playGenres),
+        isLiveNow: Boolean(p.installId && updatedAtMs >= fiveMinutesAgoMs),
       });
     } else {
       if (dateKey) {
         existing.dates.add(dateKey);
-        if (!existing.firstSeenDate || dateKey < existing.firstSeenDate) {
-          existing.firstSeenDate = dateKey;
+        const candidateFirst = p.firstSeenDateKey || dateKey;
+        if (!existing.firstSeenDate || (candidateFirst && candidateFirst < existing.firstSeenDate)) {
+          existing.firstSeenDate = candidateFirst;
         }
         if (!existing.lastSeenDate || dateKey > existing.lastSeenDate) {
           existing.lastSeenDate = dateKey;
         }
       }
-      if (p.usedFloatingOrb) existing.usedFloatingOrbEver = true;
+      if (p.isReturningUser) existing.isReturningFlag = true;
+      existing.maxReturnDays = Math.max(existing.maxReturnDays, Number(p.returnDaysCount || 1));
+      if (p.usedFloatingOrb || p.floatingBubbleEnabled) existing.usedFloatingOrbEver = true;
       if (p.usedTripleVolume) existing.usedTripleVolumeEver = true;
       if (p.isLowEndDevice) existing.isLowEndDevice = true;
+      if (p.installId && updatedAtMs >= fiveMinutesAgoMs) existing.isLiveNow = true;
+
       existing.maxSessions = Math.max(existing.maxSessions, Number(p.sessionCount || 0));
       existing.maxTracksPlayed = Math.max(existing.maxTracksPlayed, Number(p.tracksPlayedCount || 0));
       existing.maxDownloads = Math.max(existing.maxDownloads, Number(p.downloadsCount || 0));
       existing.maxStreamErrors = Math.max(existing.maxStreamErrors, Number(p.streamErrorCount || 0));
+      existing.maxFallbacks = Math.max(existing.maxFallbacks, Number(p.fallbackCount || 0));
+      existing.maxQualityDrops = Math.max(existing.maxQualityDrops, Number(p.qualityDropCount || 0));
+      existing.maxZeroResultSearches = Math.max(
+        existing.maxZeroResultSearches,
+        Number(p.zeroResultSearchCount || 0)
+      );
+      existing.maxVolumeSuppressions = Math.max(
+        existing.maxVolumeSuppressions,
+        Number(p.volumeSuppressionCount || 0)
+      );
+
+      existing.totalForegroundSeconds += dayForeground;
+      existing.totalPlayTimeSeconds += dayPlay;
+      existing.totalHeartbeats += dayHeartbeats;
+
+      favGenres.forEach((g) => existing.favoriteGenresSet.add(g));
+      playGenres.forEach((g) => existing.playedGenresSet.add(g));
 
       const isNewer =
         dateKey > existing.latestDateKey ||
@@ -291,26 +436,33 @@ export function computeBetaAnalytics(pings = [], feedbackList = []) {
         existing.latestPing = p;
         existing.latestUpdatedMs = updatedAtMs;
         existing.latestDateKey = dateKey;
-        existing.latestCachedTracks = Number(p.cachedTrackCount || 0);
+        existing.latestCachedTracks = Math.max(0, Number(p.cachedTrackCount || 0));
       }
     }
   }
 
-  const deviceInstallCounts = {};
+  const deviceCounts = {};
   const deviceStatsMap = {};
-  const osInstallCounts = {};
-  const versionInstallCounts = {};
+  const osCounts = {};
+  const versionCounts = {};
+  const favoriteGenreCounts = {};
+  const playedGenreCounts = {};
+
+  let returningUsersCount = 0;
   let orbAdoptionCount = 0;
   let tripleVolumeAdoptionCount = 0;
   let offlineDownloadAdoptionCount = 0;
   let lowEndDeviceCount = 0;
-  let returningInstallsCount = 0;
   let totalSessions = 0;
   let totalTracksPlayed = 0;
   let totalVaultDownloads = 0;
   let totalCachedTracks = 0;
   let totalStreamErrors = 0;
   let installsWithErrorsCount = 0;
+  let totalFallbacks = 0;
+  let totalQualityDrops = 0;
+  let totalZeroResultSearches = 0;
+  let totalVolumeSuppressions = 0;
 
   const installSummaries = [];
 
@@ -318,11 +470,20 @@ export function computeBetaAnalytics(pings = [], feedbackList = []) {
     const p = entry.latestPing;
     const dev = p.deviceName || "Unknown Device";
     const os = p.androidVersion || "Unknown Android";
-    const appVer = p.appVersion ? `v${p.appVersion} (${p.appVersionCode ?? "-"})` : "Unknown";
+    const appVer = p.appVersion
+      ? `v${p.appVersion}${p.appVersionCode != null ? ` (${p.appVersionCode})` : ""}`
+      : "Unknown";
 
-    deviceInstallCounts[dev] = (deviceInstallCounts[dev] || 0) + 1;
-    osInstallCounts[os] = (osInstallCounts[os] || 0) + 1;
-    versionInstallCounts[appVer] = (versionInstallCounts[appVer] || 0) + 1;
+    deviceCounts[dev] = (deviceCounts[dev] || 0) + 1;
+    osCounts[os] = (osCounts[os] || 0) + 1;
+    versionCounts[appVer] = (versionCounts[appVer] || 0) + 1;
+
+    entry.favoriteGenresSet.forEach((g) => {
+      favoriteGenreCounts[g] = (favoriteGenreCounts[g] || 0) + 1;
+    });
+    entry.playedGenresSet.forEach((g) => {
+      playedGenreCounts[g] = (playedGenreCounts[g] || 0) + 1;
+    });
 
     if (!deviceStatsMap[dev]) {
       deviceStatsMap[dev] = {
@@ -331,16 +492,21 @@ export function computeBetaAnalytics(pings = [], feedbackList = []) {
         activeDaysTotal: 0,
         sessions: 0,
         tracksPlayed: 0,
+        playSeconds: 0,
         errors: 0,
+        isLowEndAny: false,
       };
     }
     deviceStatsMap[dev].uniqueInstalls += 1;
-    deviceStatsMap[dev].activeDaysTotal += entry.dates.size;
+    deviceStatsMap[dev].activeDaysTotal += Math.max(entry.dates.size, entry.maxReturnDays);
     deviceStatsMap[dev].sessions += entry.maxSessions;
     deviceStatsMap[dev].tracksPlayed += entry.maxTracksPlayed;
+    deviceStatsMap[dev].playSeconds += entry.totalPlayTimeSeconds;
     deviceStatsMap[dev].errors += entry.maxStreamErrors;
+    if (entry.isLowEndDevice) deviceStatsMap[dev].isLowEndAny = true;
 
-    if (entry.dates.size >= 2) returningInstallsCount += 1;
+    const isReturning = entry.isReturningFlag || entry.dates.size > 1 || entry.maxReturnDays > 1;
+    if (isReturning) returningUsersCount += 1;
     if (entry.usedFloatingOrbEver) orbAdoptionCount += 1;
     if (entry.usedTripleVolumeEver) tripleVolumeAdoptionCount += 1;
     if (entry.maxDownloads > 0) offlineDownloadAdoptionCount += 1;
@@ -352,6 +518,10 @@ export function computeBetaAnalytics(pings = [], feedbackList = []) {
     totalVaultDownloads += entry.maxDownloads;
     totalCachedTracks += entry.latestCachedTracks;
     totalStreamErrors += entry.maxStreamErrors;
+    totalFallbacks += entry.maxFallbacks;
+    totalQualityDrops += entry.maxQualityDrops;
+    totalZeroResultSearches += entry.maxZeroResultSearches;
+    totalVolumeSuppressions += entry.maxVolumeSuppressions;
 
     installSummaries.push({
       installId: entry.installId,
@@ -360,14 +530,24 @@ export function computeBetaAnalytics(pings = [], feedbackList = []) {
       appVersion: p.appVersion || "-",
       appVersionCode: p.appVersionCode ?? "-",
       isLowEndDevice: entry.isLowEndDevice,
+      isReturning,
+      isLiveNow: entry.isLiveNow,
       sessionCount: entry.maxSessions,
       tracksPlayedCount: entry.maxTracksPlayed,
+      timeSpentSeconds: entry.totalForegroundSeconds,
+      activePlaySeconds: entry.totalPlayTimeSeconds,
+      heartbeatCount: entry.totalHeartbeats,
       usedFloatingOrb: entry.usedFloatingOrbEver,
       usedTripleVolume: entry.usedTripleVolumeEver,
       downloadsCount: entry.maxDownloads,
       cachedTrackCount: entry.latestCachedTracks,
       streamErrorCount: entry.maxStreamErrors,
-      activeDays: entry.dates.size,
+      fallbackCount: entry.maxFallbacks,
+      qualityDropCount: entry.maxQualityDrops,
+      zeroResultSearchCount: entry.maxZeroResultSearches,
+      favoriteGenres: Array.from(entry.favoriteGenresSet),
+      playedGenres: Array.from(entry.playedGenresSet),
+      activeDays: Math.max(entry.dates.size, entry.maxReturnDays),
       firstSeenDate: entry.firstSeenDate || "-",
       lastSeenDate: entry.lastSeenDate || "-",
       updatedAtMs: entry.latestUpdatedMs,
@@ -376,63 +556,86 @@ export function computeBetaAnalytics(pings = [], feedbackList = []) {
 
   installSummaries.sort((a, b) => b.updatedAtMs - a.updatedAtMs);
 
-  const dailyActiveUsers = Object.fromEntries(
-    Object.entries(dauByDate).map(([date, set]) => [date, set.size])
-  );
-  const sortedDates = Object.keys(dailyActiveUsers).sort();
-  const latestDauDate = sortedDates.length ? sortedDates[sortedDates.length - 1] : null;
-  const latestDauCount = latestDauDate ? dailyActiveUsers[latestDauDate] : 0;
-  const todayUtcKey = new Date().toISOString().slice(0, 10);
-  const todayDauCount = dailyActiveUsers[todayUtcKey] || 0;
-
-  const totalUniqueInstalls = installMap.size;
-  const pct = (count) => (totalUniqueInstalls ? Number(((count / totalUniqueInstalls) * 100).toFixed(1)) : 0);
-
   const ratings = feedbackList.map((f) => Number(f.rating || 0)).filter((r) => r >= 1 && r <= 5);
   const avgRating = ratings.length
     ? Number((ratings.reduce((a, b) => a + b, 0) / ratings.length).toFixed(2))
     : 0;
 
-  const tagCounts = {};
+  const usefulnessBreakdown = { very_useful: 0, somewhat_useful: 0, needs_work: 0 };
+  const feedbackTagCounts = {};
   for (const fb of feedbackList) {
-    for (const tag of fb.tags || []) {
-      tagCounts[tag] = (tagCounts[tag] || 0) + 1;
+    if (fb.usefulness && Object.prototype.hasOwnProperty.call(usefulnessBreakdown, fb.usefulness)) {
+      usefulnessBreakdown[fb.usefulness] += 1;
+    }
+    if (Array.isArray(fb.tags)) {
+      for (const t of fb.tags) {
+        const clean = String(t || "").trim();
+        if (clean) feedbackTagCounts[clean] = (feedbackTagCounts[clean] || 0) + 1;
+      }
     }
   }
 
+  const pingCount = pings.length;
+  const uniqueCount = installMap.size;
+  const pct = (count) => (uniqueCount > 0 ? Number(((count / uniqueCount) * 100).toFixed(1)) : 0);
+  const returnRatePercent = pct(returningUsersCount);
+
+  const sortedDates = Object.keys(dauByDate).sort();
+  const dailyActiveUsers = Object.fromEntries(
+    sortedDates.map((date) => [date, dauByDate[date].size])
+  );
+  const latestDauDate = sortedDates.length ? sortedDates[sortedDates.length - 1] : null;
+  const latestDauCount = latestDauDate ? dailyActiveUsers[latestDauDate] : 0;
+  const activeTodayCount = dauByDate[todayKey] ? dauByDate[todayKey].size : 0;
+
   return {
-    totalUniqueInstalls,
-    totalPingsCount: pings.length,
-    returningInstallsCount,
-    dailyActiveUsers,
-    pingsByDate,
+    totalUniqueInstalls: uniqueCount,
+    totalPingsCount: pingCount,
+    activeTodayCount,
+    todayUtcKey: todayKey,
     latestDauDate,
     latestDauCount,
-    todayUtcKey,
-    todayDauCount,
-    topDevices: Object.entries(deviceInstallCounts).sort((a, b) => b[1] - a[1]),
+    activeRightNowEstimate: liveActiveInstalls.size,
+    returningUsersCount,
+    returningInstallsCount: returningUsersCount,
+    returnRatePercent,
+    dailyActiveUsers,
+    pingsByDate,
+    totalForegroundSeconds,
+    avgForegroundSecondsPerPing: pingCount ? Math.round(totalForegroundSeconds / pingCount) : 0,
+    totalPlayTimeSeconds,
+    avgPlaySecondsPerPing: pingCount ? Math.round(totalPlayTimeSeconds / pingCount) : 0,
+    totalHeartbeats,
+    totalSessions,
+    avgSessionsPerInstall: uniqueCount ? Number((totalSessions / uniqueCount).toFixed(1)) : 0,
+    totalTracksPlayed,
+    avgTracksPerInstall: uniqueCount ? Number((totalTracksPlayed / uniqueCount).toFixed(1)) : 0,
+    topFavoriteGenres: Object.entries(favoriteGenreCounts).sort((a, b) => b[1] - a[1]),
+    topPlayedGenres: Object.entries(playedGenreCounts).sort((a, b) => b[1] - a[1]),
+    versionBreakdown: Object.entries(versionCounts).sort((a, b) => b[1] - a[1]),
+    topDevices: Object.entries(deviceCounts).sort((a, b) => b[1] - a[1]),
     deviceStats: Object.values(deviceStatsMap).sort((a, b) => b.uniqueInstalls - a.uniqueInstalls),
-    osBreakdown: Object.entries(osInstallCounts).sort((a, b) => b[1] - a[1]),
-    versionBreakdown: Object.entries(versionInstallCounts).sort((a, b) => b[1] - a[1]),
+    osBreakdown: Object.entries(osCounts).sort((a, b) => b[1] - a[1]),
     orbAdoptionCount,
     orbAdoptionRate: pct(orbAdoptionCount),
     tripleVolumeAdoptionCount,
     tripleVolumeAdoptionRate: pct(tripleVolumeAdoptionCount),
     offlineDownloadAdoptionCount,
     offlineDownloadAdoptionRate: pct(offlineDownloadAdoptionCount),
-    lowEndDeviceCount,
-    lowEndDeviceRate: pct(lowEndDeviceCount),
-    totalSessions,
-    avgSessionsPerInstall: totalUniqueInstalls ? Number((totalSessions / totalUniqueInstalls).toFixed(1)) : 0,
-    totalTracksPlayed,
-    avgTracksPerInstall: totalUniqueInstalls ? Number((totalTracksPlayed / totalUniqueInstalls).toFixed(1)) : 0,
     totalVaultDownloads,
     totalCachedTracks,
+    lowEndDeviceCount,
+    lowEndDeviceRate: pct(lowEndDeviceCount),
     totalStreamErrors,
     installsWithErrorsCount,
+    totalFallbacks,
+    totalQualityDrops,
+    totalZeroResultSearches,
+    totalVolumeSuppressions,
     feedbackCount: feedbackList.length,
     averageRating: avgRating,
-    topFeedbackTags: Object.entries(tagCounts).sort((a, b) => b[1] - a[1]),
+    usefulnessBreakdown,
+    topFeedbackTags: Object.entries(feedbackTagCounts).sort((a, b) => b[1] - a[1]),
     installSummaries,
   };
 }

@@ -1,0 +1,29 @@
+{
+  "softNoticeExample": {
+    "enabled": true,
+    "blocking": false,
+    "minSupportedVersionCode": 0,
+    "title": "Lumi v0.3.2 Update Notice",
+    "message": "Thanks for listening on Lumi v0.3.2! Tap below whenever you want to visit the official Lumi page.",
+    "buttonText": "Visit Lumi",
+    "redirectUrl": "https://your-lumi-site-or-play-store-link.com"
+  },
+  "lockOldBetaBuildsExample": {
+    "enabled": true,
+    "blocking": true,
+    "minSupportedVersionCode": 32,
+    "title": "Update to Lumi v0.3.2",
+    "message": "This older test build has retired. Please install Lumi v0.3.2 or newer to continue listening.",
+    "buttonText": "Get Latest Lumi",
+    "redirectUrl": "https://play.google.com/store/apps/details?id=com.lumimusic.play"
+  },
+  "endOfBetaBlockingLockExample": {
+    "enabled": true,
+    "blocking": true,
+    "minSupportedVersionCode": 33,
+    "title": "Thank You for Testing Lumi",
+    "message": "Thank you for using LUMI. This test version has concluded — get the latest release here.",
+    "buttonText": "Get Final Release",
+    "redirectUrl": "https://play.google.com/store/apps/details?id=com.lumimusic.play"
+  }
+}

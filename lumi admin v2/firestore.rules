@@ -1,0 +1,274 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 1. Global Default-Deny Catch-All
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // 2. Shared Hardened Helpers
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        (request.auth.token.email_verified == true &&
+         request.auth.token.email == 'inammdletye1@gmail.com') ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isValidBetaControl(data) {
+      return data.enabled is bool &&
+             data.blocking is bool &&
+             data.minSupportedVersionCode is int &&
+             data.minSupportedVersionCode >= 0 &&
+             data.minSupportedVersionCode <= 100000 &&
+             data.title is string &&
+             data.title.size() >= 1 &&
+             data.title.size() <= 120 &&
+             data.message is string &&
+             data.message.size() >= 1 &&
+             data.message.size() <= 600 &&
+             data.buttonText is string &&
+             data.buttonText.size() >= 1 &&
+             data.buttonText.size() <= 50 &&
+             data.redirectUrl is string &&
+             data.redirectUrl.size() <= 500 &&
+             (data.redirectUrl == '' || data.redirectUrl.matches('^https://.*')) &&
+             data.updatedAt is timestamp &&
+             data.updatedAt <= request.time;
+    }
+
+    function isValidDailyPing(data) {
+      return data.installId is string &&
+             data.installId.size() >= 8 &&
+             data.installId.size() <= 64 &&
+             data.installId.matches('^[a-zA-Z0-9_\\-]+$') &&
+             data.dateKey is string &&
+             data.dateKey.size() == 10 &&
+             data.dateKey.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
+             data.deviceName is string &&
+             data.deviceName.size() >= 1 &&
+             data.deviceName.size() <= 120 &&
+             data.androidVersion is string &&
+             data.androidVersion.size() >= 1 &&
+             data.androidVersion.size() <= 40 &&
+             data.appVersion is string &&
+             data.appVersion.size() >= 1 &&
+             data.appVersion.size() <= 24 &&
+             data.appVersionCode is int &&
+             data.appVersionCode >= 1 &&
+             data.appVersionCode <= 100000 &&
+             data.isLowEndDevice is bool &&
+             data.sessionCount is int &&
+             data.sessionCount >= 1 &&
+             data.sessionCount <= 100000 &&
+             data.tracksPlayedCount is int &&
+             data.tracksPlayedCount >= 0 &&
+             data.tracksPlayedCount <= 1000000 &&
+             data.usedFloatingOrb is bool &&
+             data.usedTripleVolume is bool &&
+             data.downloadsCount is int &&
+             data.downloadsCount >= 0 &&
+             data.downloadsCount <= 100000 &&
+             data.cachedTrackCount is int &&
+             data.cachedTrackCount >= 0 &&
+             data.cachedTrackCount <= 100000 &&
+             data.streamErrorCount is int &&
+             data.streamErrorCount >= 0 &&
+             data.streamErrorCount <= 100000 &&
+             (!('fallbackCount' in data) || (data.fallbackCount is int && data.fallbackCount >= 0 && data.fallbackCount <= 100000)) &&
+             (!('qualityDropCount' in data) || (data.qualityDropCount is int && data.qualityDropCount >= 0 && data.qualityDropCount <= 100000)) &&
+             (!('zeroResultSearchCount' in data) || (data.zeroResultSearchCount is int && data.zeroResultSearchCount >= 0 && data.zeroResultSearchCount <= 100000)) &&
+             (!('volumeSuppressionCount' in data) || (data.volumeSuppressionCount is int && data.volumeSuppressionCount >= 0 && data.volumeSuppressionCount <= 100000)) &&
+             (!('favoriteGenresCount' in data) || (data.favoriteGenresCount is int && data.favoriteGenresCount >= 0 && data.favoriteGenresCount <= 10)) &&
+             (!('timeSpentSeconds' in data) || (data.timeSpentSeconds is int && data.timeSpentSeconds >= 0 && data.timeSpentSeconds <= 86400)) &&
+             (!('activePlaySeconds' in data) || (data.activePlaySeconds is int && data.activePlaySeconds >= 0 && data.activePlaySeconds <= 86400)) &&
+             (!('returnDaysCount' in data) || (data.returnDaysCount is int && data.returnDaysCount >= 1 && data.returnDaysCount <= 10000)) &&
+             (!('isReturningUser' in data) || data.isReturningUser is bool) &&
+             (!('firstSeenDateKey' in data) || (data.firstSeenDateKey is string && data.firstSeenDateKey.size() <= 10)) &&
+             (!('favoriteGenres' in data) || (data.favoriteGenres is list && data.favoriteGenres.size() <= 10)) &&
+             (!('playedGenres' in data) || (data.playedGenres is list && data.playedGenres.size() <= 15)) &&
+             (!('topArtistsCount' in data) || (data.topArtistsCount is int && data.topArtistsCount >= 0 && data.topArtistsCount <= 100)) &&
+             (!('heartbeatCount' in data) || (data.heartbeatCount is int && data.heartbeatCount >= 0 && data.heartbeatCount <= 10000)) &&
+             (!('floatingBubbleEnabled' in data) || data.floatingBubbleEnabled is bool) &&
+             data.createdAt is timestamp &&
+             data.createdAt <= request.time &&
+             data.updatedAt is timestamp &&
+             data.updatedAt <= request.time;
+    }
+
+    function isValidPulseList(arr) {
+      return arr is list &&
+             arr.size() <= 15 &&
+             (arr.size() == 0 || (arr[0] is string && arr[0].size() >= 2 && arr[0].size() <= 64));
+    }
+
+    function isValidGroupPulse(data, groupId) {
+      return data.groupKey is string &&
+             data.groupKey == groupId &&
+             data.groupKey.matches('^[a-z0-9_]{1,36}$') &&
+             isValidPulseList(data.topArtists) &&
+             isValidPulseList(data.topQueries) &&
+             isValidPulseList(data.topTracks) &&
+             data.sampleCount is int &&
+             data.sampleCount >= 1 &&
+             data.sampleCount <= 10000000 &&
+             data.updatedAt is timestamp &&
+             data.updatedAt <= request.time;
+    }
+
+    function isValidBetaFeedback(data) {
+      return data.installId is string &&
+             data.installId.size() >= 8 &&
+             data.installId.size() <= 64 &&
+             data.installId.matches('^[a-zA-Z0-9_\\-]+$') &&
+             data.rating is int &&
+             data.rating >= 1 &&
+             data.rating <= 5 &&
+             data.usefulness is string &&
+             data.usefulness in ['very_useful', 'somewhat_useful', 'needs_work'] &&
+             data.tags is list &&
+             data.tags.size() <= 6 &&
+             (data.tags.size() == 0 || (data.tags[0] is string && data.tags[0].size() <= 48)) &&
+             data.comment is string &&
+             data.comment.size() <= 600 &&
+             data.deviceName is string &&
+             data.deviceName.size() >= 1 &&
+             data.deviceName.size() <= 120 &&
+             data.androidVersion is string &&
+             data.androidVersion.size() >= 1 &&
+             data.androidVersion.size() <= 40 &&
+             data.appVersion is string &&
+             data.appVersion.size() >= 1 &&
+             data.appVersion.size() <= 24 &&
+             data.appVersionCode is int &&
+             data.appVersionCode >= 1 &&
+             data.appVersionCode <= 100000 &&
+             data.createdAt is timestamp &&
+             data.createdAt <= request.time;
+    }
+
+    // 3. Admins Directory
+    match /admins/{adminUid} {
+      allow get: if isSignedIn() && request.auth.uid == adminUid;
+      allow list, create, update, delete: if isAdmin();
+    }
+
+    // 4. Remote Beta Control (Public GET for beta APK check, Admin-only write)
+    match /app_config/{configId} {
+      allow get: if isValidId(configId);
+      allow list: if isAdmin();
+      allow create: if isAdmin() &&
+                       isValidId(configId) &&
+                       incoming().keys().hasAll([
+                         'enabled', 'blocking', 'minSupportedVersionCode',
+                         'title', 'message', 'buttonText', 'redirectUrl', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'enabled', 'blocking', 'minSupportedVersionCode',
+                         'title', 'message', 'buttonText', 'redirectUrl', 'updatedAt'
+                       ]) &&
+                       isValidBetaControl(incoming());
+      allow update: if isAdmin() &&
+                       isValidId(configId) &&
+                       isValidBetaControl(incoming()) &&
+                       incoming().keys().hasOnly([
+                         'enabled', 'blocking', 'minSupportedVersionCode',
+                         'title', 'message', 'buttonText', 'redirectUrl', 'updatedAt'
+                       ]);
+      allow delete: if isAdmin() && isValidId(configId);
+    }
+
+    // 5. Anonymous Daily Active Pings (Write/update same-day doc by testers, read/list strictly Admin)
+    match /beta_daily_pings/{pingId} {
+      allow get, list: if isAdmin();
+      allow create: if isValidId(pingId) &&
+                       pingId == incoming().installId + '_' + incoming().dateKey &&
+                       incoming().keys().hasAll([
+                         'installId', 'dateKey', 'deviceName', 'androidVersion',
+                         'appVersion', 'appVersionCode', 'isLowEndDevice',
+                         'sessionCount', 'tracksPlayedCount', 'usedFloatingOrb',
+                         'usedTripleVolume', 'downloadsCount', 'cachedTrackCount',
+                         'streamErrorCount', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'installId', 'dateKey', 'deviceName', 'androidVersion',
+                         'appVersion', 'appVersionCode', 'isLowEndDevice',
+                         'sessionCount', 'tracksPlayedCount', 'usedFloatingOrb',
+                         'floatingBubbleEnabled', 'usedTripleVolume', 'downloadsCount',
+                         'cachedTrackCount', 'streamErrorCount', 'fallbackCount',
+                         'qualityDropCount', 'zeroResultSearchCount', 'volumeSuppressionCount',
+                         'favoriteGenresCount', 'timeSpentSeconds', 'activePlaySeconds',
+                         'returnDaysCount', 'isReturningUser', 'firstSeenDateKey',
+                         'favoriteGenres', 'playedGenres', 'topArtistsCount',
+                         'heartbeatCount', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidDailyPing(incoming());
+      allow update: if isValidId(pingId) &&
+                       isValidDailyPing(incoming()) &&
+                       incoming().installId == existing().installId &&
+                       incoming().dateKey == existing().dateKey &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'deviceName', 'androidVersion', 'appVersion', 'appVersionCode',
+                         'isLowEndDevice', 'sessionCount', 'tracksPlayedCount',
+                         'usedFloatingOrb', 'floatingBubbleEnabled', 'usedTripleVolume',
+                         'downloadsCount', 'cachedTrackCount', 'streamErrorCount',
+                         'fallbackCount', 'qualityDropCount', 'zeroResultSearchCount',
+                         'volumeSuppressionCount', 'favoriteGenresCount', 'timeSpentSeconds',
+                         'activePlaySeconds', 'returnDaysCount', 'isReturningUser',
+                         'firstSeenDateKey', 'favoriteGenres', 'playedGenres',
+                         'topArtistsCount', 'heartbeatCount', 'updatedAt'
+                       ]);
+      allow delete: if isAdmin();
+    }
+
+    // 6. Anonymous In-App Beta Feedback & Star Ratings (Create-only by testers, read/delete strictly Admin)
+    match /beta_feedback/{feedbackId} {
+      allow get, list, update, delete: if isAdmin();
+      allow create: if isValidId(feedbackId) &&
+                       incoming().keys().hasAll([
+                         'installId', 'rating', 'usefulness', 'tags', 'comment',
+                         'deviceName', 'androidVersion', 'appVersion', 'appVersionCode', 'createdAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'installId', 'rating', 'usefulness', 'tags', 'comment',
+                         'deviceName', 'androidVersion', 'appVersion', 'appVersionCode', 'createdAt'
+                       ]) &&
+                       isValidBetaFeedback(incoming());
+    }
+
+    // 7. Anonymous Genre-Clustered Search & Artist Pulse (Zero-login discovery enrichment)
+    match /taste_group_pulse/{groupId} {
+      allow get: if isValidId(groupId);
+      allow list: if false;
+      allow create, update: if isValidId(groupId) &&
+                               incoming().keys().hasAll([
+                                 'groupKey', 'topArtists', 'topQueries', 'topTracks',
+                                 'sampleCount', 'updatedAt'
+                               ]) &&
+                               incoming().keys().hasOnly([
+                                 'groupKey', 'topArtists', 'topQueries', 'topTracks',
+                                 'sampleCount', 'updatedAt'
+                               ]) &&
+                               isValidGroupPulse(incoming(), groupId);
+      allow delete: if isAdmin();
+    }
+  }
+}
