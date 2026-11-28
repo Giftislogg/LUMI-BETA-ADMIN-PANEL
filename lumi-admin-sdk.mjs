@@ -16,6 +16,7 @@ import {
   onSnapshot,
   collection,
   getDocs,
+  getDocsFromServer,
   orderBy,
   query,
   limit,
@@ -217,7 +218,7 @@ export async function fetchDailyPings(maxRows = 2000) {
   const path = "beta_daily_pings";
   try {
     const q = query(collection(db, path), orderBy("updatedAt", "desc"), limit(maxRows));
-    const snap = await getDocs(q);
+    const snap = await getDocsFromServer(q);
     return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
   } catch (err) {
     handleFirestoreError(err, OperationType.LIST, path);
@@ -230,7 +231,7 @@ export function subscribeDailyPings(onChange, onError, maxRows = 2000) {
   const q = query(collection(db, path), orderBy("updatedAt", "desc"), limit(maxRows));
   return onSnapshot(
     q,
-    (snap) => onChange(snap.docs.map((d) => ({ id: d.id, ...d.data() }))),
+    (snap) => onChange(snap.docs.map((d) => ({ id: d.id, ...d.data() })), snap.metadata),
     (err) => {
       try {
         handleFirestoreError(err, OperationType.LIST, path);
@@ -246,7 +247,7 @@ export async function fetchBetaFeedback(maxRows = 500) {
   const path = "beta_feedback";
   try {
     const q = query(collection(db, path), orderBy("createdAt", "desc"), limit(maxRows));
-    const snap = await getDocs(q);
+    const snap = await getDocsFromServer(q);
     return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
   } catch (err) {
     handleFirestoreError(err, OperationType.LIST, path);
@@ -356,6 +357,19 @@ export function toMillis(ts) {
   return Number.isNaN(parsed) ? 0 : parsed;
 }
 
+export function formatRelativeTime(tsMs, nowMs = Date.now()) {
+  if (!tsMs) return "Never";
+  const diffSec = Math.round((nowMs - tsMs) / 1000);
+  if (diffSec < 15) return "Just now";
+  if (diffSec < 60) return `${diffSec}s ago`;
+  const diffMin = Math.floor(diffSec / 60);
+  if (diffMin < 60) return `${diffMin}m ago`;
+  const diffHr = Math.floor(diffMin / 60);
+  if (diffHr < 24) return `${diffHr}h ago`;
+  const diffDay = Math.floor(diffHr / 24);
+  return `${diffDay}d ago`;
+}
+
 export function computeBetaAnalytics(pings = [], feedbackList = [], nowMs = Date.now()) {
   const dauByDate = {};
   const pingsByDate = {};
@@ -365,6 +379,7 @@ export function computeBetaAnalytics(pings = [], feedbackList = [], nowMs = Date
   let totalForegroundSeconds = 0;
   let totalPlayTimeSeconds = 0;
   let totalHeartbeats = 0;
+  let latestPingUpdatedAtMs = 0;
 
   const todayKey = new Date(nowMs).toISOString().slice(0, 10);
   const fiveMinutesAgoMs = nowMs - 5 * 60 * 1000;
@@ -373,6 +388,9 @@ export function computeBetaAnalytics(pings = [], feedbackList = [], nowMs = Date
     const installKey = p.installId || p.id || "unknown";
     const dateKey = p.dateKey || "";
     const updatedAtMs = toMillis(p.updatedAt) || toMillis(p.createdAt);
+    if (updatedAtMs > latestPingUpdatedAtMs) {
+      latestPingUpdatedAtMs = updatedAtMs;
+    }
 
     // Daily time & heartbeat counters belong to individual dateKey documents
     const dayForeground = Math.max(0, Number(p.timeSpentSeconds || 0));
@@ -421,7 +439,6 @@ export function computeBetaAnalytics(pings = [], feedbackList = [], nowMs = Date
         maxStreamErrors: Math.max(0, Number(p.streamErrorCount || 0)),
         maxFallbacks: Math.max(0, Number(p.fallbackCount || 0)),
         maxQualityDrops: Math.max(0, Number(p.qualityDropCount || 0)),
-        maxZeroResultSearches: Math.max(0, Number(p.zeroResultSearchCount || 0)),
         maxVolumeSuppressions: Math.max(0, Number(p.volumeSuppressionCount || 0)),
         totalForegroundSeconds: dayForeground,
         totalPlayTimeSeconds: dayPlay,
@@ -454,10 +471,6 @@ export function computeBetaAnalytics(pings = [], feedbackList = [], nowMs = Date
       existing.maxStreamErrors = Math.max(existing.maxStreamErrors, Number(p.streamErrorCount || 0));
       existing.maxFallbacks = Math.max(existing.maxFallbacks, Number(p.fallbackCount || 0));
       existing.maxQualityDrops = Math.max(existing.maxQualityDrops, Number(p.qualityDropCount || 0));
-      existing.maxZeroResultSearches = Math.max(
-        existing.maxZeroResultSearches,
-        Number(p.zeroResultSearchCount || 0)
-      );
       existing.maxVolumeSuppressions = Math.max(
         existing.maxVolumeSuppressions,
         Number(p.volumeSuppressionCount || 0)
@@ -502,7 +515,6 @@ export function computeBetaAnalytics(pings = [], feedbackList = [], nowMs = Date
   let installsWithErrorsCount = 0;
   let totalFallbacks = 0;
   let totalQualityDrops = 0;
-  let totalZeroResultSearches = 0;
   let totalVolumeSuppressions = 0;
 
   const installSummaries = [];
@@ -561,7 +573,6 @@ export function computeBetaAnalytics(pings = [], feedbackList = [], nowMs = Date
     totalStreamErrors += entry.maxStreamErrors;
     totalFallbacks += entry.maxFallbacks;
     totalQualityDrops += entry.maxQualityDrops;
-    totalZeroResultSearches += entry.maxZeroResultSearches;
     totalVolumeSuppressions += entry.maxVolumeSuppressions;
 
     installSummaries.push({
@@ -585,7 +596,6 @@ export function computeBetaAnalytics(pings = [], feedbackList = [], nowMs = Date
       streamErrorCount: entry.maxStreamErrors,
       fallbackCount: entry.maxFallbacks,
       qualityDropCount: entry.maxQualityDrops,
-      zeroResultSearchCount: entry.maxZeroResultSearches,
       favoriteGenres: Array.from(entry.favoriteGenresSet),
       playedGenres: Array.from(entry.playedGenresSet),
       activeDays: Math.max(entry.dates.size, entry.maxReturnDays),
@@ -667,11 +677,12 @@ export function computeBetaAnalytics(pings = [], feedbackList = [], nowMs = Date
     totalCachedTracks,
     lowEndDeviceCount,
     lowEndDeviceRate: pct(lowEndDeviceCount),
+    latestPingUpdatedAtMs,
+    latestPingAgeLabel: formatRelativeTime(latestPingUpdatedAtMs, nowMs),
     totalStreamErrors,
     installsWithErrorsCount,
     totalFallbacks,
     totalQualityDrops,
-    totalZeroResultSearches,
     totalVolumeSuppressions,
     feedbackCount: feedbackList.length,
     averageRating: avgRating,

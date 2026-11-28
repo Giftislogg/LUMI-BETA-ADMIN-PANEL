@@ -160,7 +160,7 @@
         <div class="health-chip-card">
           <div class="health-chip-val orange" id="metricFallbacksDrops">0 / 0</div>
           <div class="health-chip-label">Fallbacks / Quality Drops</div>
-          <div class="health-chip-sub" id="metricZeroSearchSub">0 zero-result searches</div>
+          <div class="health-chip-sub" id="metricPlaybackHealthSub">0 vol suppressions</div>
         </div>
       </div>
 
@@ -216,7 +216,7 @@
         <div class="section-heading-row">
           <div>
             <h2>Taste Group Pulse Inspector</h2>
-            <p class="subtitle" style="margin-bottom:0;">Single-document lookup on <code>taste_group_pulse/{groupKey}</code> (rules allow direct key lookup only).</p>
+            <p class="subtitle" style="margin-bottom:0;">Single-document lookup on <code>taste_group_pulse/{groupKey}</code> for trending artists &amp; tracks (search queries excluded).</p>
           </div>
         </div>
         <div class="pulse-search-row" style="margin-top:0.85rem;">
@@ -472,6 +472,7 @@
       clearAllBetaFeedback,
       fetchTasteGroupPulse,
       formatDurationHuman,
+      formatRelativeTime,
       toMillis,
       computeBetaAnalytics,
     } from './lumi-admin-sdk.mjs';
@@ -628,6 +629,7 @@
       unsubPings = subscribeDailyPings(
         (pings) => {
           latestPings = pings;
+          markSyncedNow();
           recomputeAndRenderAnalytics();
         },
         (err) => showStatus(analyticsStatus, 'Telemetry stream error: ' + err.message, 'error'),
@@ -774,10 +776,14 @@
       latestAnalytics = a;
       const total = a.totalUniqueInstalls;
 
-      analyticsMeta.textContent = `Live from ${a.totalPingsCount} daily ping doc(s) across ${total} unique install(s) • Today UTC: ${a.todayUtcKey} • Latest data: ${a.latestDauDate || 'None'} • Synced ${lastSyncedLabel}`;
+      const latestPingStr = a.latestPingUpdatedAtMs
+        ? `${a.latestPingAgeLabel} (${new Date(a.latestPingUpdatedAtMs).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })})`
+        : 'None yet';
+
+      analyticsMeta.textContent = `Live from ${a.totalPingsCount} daily ping doc(s) across ${total} unique install(s) • Latest ping: ${latestPingStr} • Synced ${lastSyncedLabel}`;
 
       document.getElementById('metricActiveNow').textContent = a.activeRightNowEstimate;
-      document.getElementById('metricHeartbeatsSub').textContent = `${a.totalHeartbeats} live heartbeats logged`;
+      document.getElementById('metricHeartbeatsSub').textContent = `${a.totalHeartbeats} 90s heartbeats • Last ping: ${a.latestPingAgeLabel}`;
 
       document.getElementById('metricDauToday').textContent = a.activeTodayCount;
       document.getElementById('metricDauLatestSub').textContent = a.latestDauDate
@@ -817,7 +823,7 @@
       document.getElementById('metricErrorsSub').textContent = `${a.installsWithErrorsCount} install(s) affected`;
 
       document.getElementById('metricFallbacksDrops').textContent = `${a.totalFallbacks} / ${a.totalQualityDrops}`;
-      document.getElementById('metricZeroSearchSub').textContent = `${a.totalZeroResultSearches} zero-result searches`;
+      document.getElementById('metricPlaybackHealthSub').textContent = `${a.totalVolumeSuppressions} vol suppressions`;
 
       renderDAUChart(a.dailyActiveUsers);
       renderAdoptionChart(a);
@@ -923,6 +929,10 @@
         if (s.usedTripleVolume) signals.push('<span class="badge-feature on">3x Vol</span>');
         if (s.isLowEndDevice) signals.push('<span class="badge-feature warn">Low-End</span>');
 
+        const lastSeenTime = s.updatedAtMs
+          ? `${escapeHtml(s.lastSeenDate)} • ${escapeHtml(formatRelativeTime(s.updatedAtMs))}`
+          : escapeHtml(s.lastSeenDate);
+
         const tr = document.createElement('tr');
         tr.innerHTML = `
           <td class="mono-id" title="${escapeHtml(s.installId)}">${escapeHtml(shortId)}</td>
@@ -936,7 +946,7 @@
           <td>${s.downloadsCount} / ${s.cachedTrackCount}</td>
           <td>${signals.length ? signals.join('') : '<span style="color:var(--dim);">None</span>'}</td>
           <td>${s.streamErrorCount > 0 ? `<span class="badge-feature err">${s.streamErrorCount}</span>` : '0'}</td>
-          <td>${escapeHtml(s.lastSeenDate)}</td>
+          <td title="${s.updatedAtMs ? escapeHtml(new Date(s.updatedAtMs).toLocaleString()) : ''}">${lastSeenTime}</td>
         `;
         tbody.appendChild(tr);
       });
@@ -983,7 +993,6 @@
           </div>
           <div class="pulse-grid">
             ${renderCol('Top Artists', pulse.topArtists)}
-            ${renderCol('Top Queries', pulse.topQueries)}
             ${renderCol('Top Tracks', pulse.topTracks)}
           </div>
         `;
