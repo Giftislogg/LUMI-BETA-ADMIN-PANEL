@@ -1404,6 +1404,144 @@ code {
   border-color: rgba(239, 68, 68, 0.4);
 }
 
+/* Floating Orb Monitoring & Crash Log Inbox (v0.3.5) */
+.orb-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+  gap: 0.85rem;
+}
+
+.orb-stat-box {
+  background: var(--surface-quiet);
+  border: 2px solid var(--border);
+  border-radius: 16px;
+  padding: 0.9rem 1rem;
+}
+
+.orb-stat-val {
+  font-family: "Nunito", sans-serif;
+  font-size: 1.55rem;
+  font-weight: 900;
+  color: var(--accent-text);
+  line-height: 1.15;
+}
+
+.orb-stat-val.blue {
+  color: var(--gem-blue);
+}
+
+.orb-stat-label {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--muted);
+  margin-top: 0.2rem;
+}
+
+.orb-stat-sub {
+  font-size: 0.72rem;
+  color: var(--dim);
+  margin-top: 0.12rem;
+}
+
+.crash-cards-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 0.95rem;
+}
+
+.crash-card {
+  background: var(--surface-quiet);
+  border: 2px solid var(--border);
+  border-radius: 18px;
+  box-shadow: 0 4px 0 var(--card-lip);
+  padding: 1.1rem 1.2rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.crash-card.fatal {
+  border-color: rgba(239, 68, 68, 0.55);
+}
+
+.crash-header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 0.6rem;
+}
+
+.crash-title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.crash-error-type {
+  font-family: "Nunito", sans-serif;
+  font-weight: 900;
+  font-size: 1rem;
+  color: var(--text);
+}
+
+.crash-message {
+  font-size: 0.9rem;
+  color: var(--text);
+  background: var(--card);
+  border: 1.5px solid var(--border);
+  border-radius: 12px;
+  padding: 0.65rem 0.85rem;
+  word-break: break-word;
+  white-space: pre-wrap;
+}
+
+.crash-details {
+  background: var(--card);
+  border: 1.5px solid var(--border);
+  border-radius: 12px;
+  padding: 0.55rem 0.85rem;
+}
+
+.crash-details summary {
+  cursor: pointer;
+  font-family: "Nunito", sans-serif;
+  font-weight: 800;
+  font-size: 0.82rem;
+  color: var(--accent-text);
+  user-select: none;
+}
+
+.crash-stack {
+  margin-top: 0.6rem;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.76rem;
+  line-height: 1.45;
+  color: var(--muted);
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 280px;
+  overflow-y: auto;
+}
+
+.breadcrumbs-box {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  align-items: center;
+}
+
+.breadcrumb-step {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.72rem;
+  padding: 0.16rem 0.52rem;
+  border-radius: 8px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  color: var(--muted);
+}
+
 /* Footer */
 .app-footer {
   text-align: center;

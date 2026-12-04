@@ -197,10 +197,10 @@ export async function saveBetaControl({
 
 export async function triggerEndOfBetaLock({
   redirectUrl = "",
-  message = "Thank you for using LUMI. This test version has concluded — get the latest release here.",
+  message = "Thank you for using LUMI. This beta test version has concluded — get the official release here.",
   title = "Final Release Available",
-  buttonText = "Get Final Release",
-  minSupportedVersionCode = 33,
+  buttonText = "Get Official Release",
+  minSupportedVersionCode = 36,
 } = {}) {
   return saveBetaControl({
     enabled: true,
@@ -276,6 +276,65 @@ export async function deleteBetaFeedback(feedbackId) {
   const path = `beta_feedback/${feedbackId}`;
   try {
     await deleteDoc(doc(db, "beta_feedback", feedbackId));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, path);
+  }
+}
+
+export async function fetchCrashReports(maxRows = 250) {
+  const { db } = getLumiFirebaseServices();
+  const path = "beta_crash_reports";
+  try {
+    const q = query(collection(db, path), orderBy("createdAt", "desc"), limit(maxRows));
+    const snap = await getDocsFromServer(q);
+    return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, path);
+  }
+}
+
+export function subscribeCrashReports(onChange, onError, maxRows = 250) {
+  const { db } = getLumiFirebaseServices();
+  const path = "beta_crash_reports";
+  const q = query(collection(db, path), orderBy("createdAt", "desc"), limit(maxRows));
+  return onSnapshot(
+    q,
+    (snap) => onChange(snap.docs.map((d) => ({ id: d.id, ...d.data() }))),
+    (err) => {
+      try {
+        handleFirestoreError(err, OperationType.LIST, path);
+      } catch (wrapped) {
+        onError?.(wrapped);
+      }
+    }
+  );
+}
+
+export async function deleteCrashReport(reportId) {
+  const { db } = getLumiFirebaseServices();
+  const path = `beta_crash_reports/${reportId}`;
+  try {
+    await deleteDoc(doc(db, "beta_crash_reports", reportId));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, path);
+  }
+}
+
+export async function clearAllCrashReports() {
+  const { db } = getLumiFirebaseServices();
+  const path = "beta_crash_reports";
+  let deletedCount = 0;
+  try {
+    while (true) {
+      const snap = await getDocs(query(collection(db, path), limit(450)));
+      if (snap.empty) break;
+      const batch = writeBatch(db);
+      snap.docs.forEach((d) => batch.delete(d.ref));
+      await batch.commit();
+      deletedCount += snap.size;
+      if (snap.size < 450) break;
+    }
+    return deletedCount;
   } catch (err) {
     handleFirestoreError(err, OperationType.DELETE, path);
   }
@@ -416,11 +475,20 @@ export function formatRelativeTime(tsMs, nowMs = Date.now()) {
   return `${diffDay}d ago`;
 }
 
-export function computeBetaAnalytics(pings = [], feedbackList = [], nowMs = Date.now()) {
+export function computeBetaAnalytics(
+  pings = [],
+  feedbackList = [],
+  crashReportsOrNow = [],
+  nowMsParam = Date.now()
+) {
+  const crashReports = Array.isArray(crashReportsOrNow) ? crashReportsOrNow : [];
+  const nowMs = typeof crashReportsOrNow === "number" ? crashReportsOrNow : nowMsParam;
+
   const dauByDate = {};
   const pingsByDate = {};
   const installMap = new Map();
   const liveActiveInstalls = new Set();
+  const liveActiveLastMinuteInstalls = new Set();
   const live30mInstalls = new Set();
 
   let totalForegroundSeconds = 0;
@@ -431,6 +499,7 @@ export function computeBetaAnalytics(pings = [], feedbackList = [], nowMs = Date
   let latestPingUpdatedAtMs = 0;
 
   const todayKey = new Date(nowMs).toISOString().slice(0, 10);
+  const oneMinuteAgoMs = nowMs - 60 * 1000;
   const fiveMinutesAgoMs = nowMs - 5 * 60 * 1000;
   const thirtyMinutesAgoMs = nowMs - 30 * 60 * 1000;
 
@@ -442,7 +511,6 @@ export function computeBetaAnalytics(pings = [], feedbackList = [], nowMs = Date
       latestPingUpdatedAtMs = updatedAtMs;
     }
 
-    // Daily time & heartbeat counters belong to individual dateKey documents
     const dayForeground = Math.max(0, Number(p.timeSpentSeconds || 0));
     const dayPlay = Math.max(0, Number(p.activePlaySeconds || 0));
     const dayHeartbeats = Math.max(0, Number(p.heartbeatCount || 0));
@@ -458,6 +526,9 @@ export function computeBetaAnalytics(pings = [], feedbackList = [], nowMs = Date
       pingsByDate[dateKey] = (pingsByDate[dateKey] || 0) + 1;
     }
 
+    if (p.installId && updatedAtMs >= oneMinuteAgoMs) {
+      liveActiveLastMinuteInstalls.add(p.installId);
+    }
     if (p.installId && updatedAtMs >= fiveMinutesAgoMs) {
       liveActiveInstalls.add(p.installId);
     }
@@ -472,6 +543,14 @@ export function computeBetaAnalytics(pings = [], feedbackList = [], nowMs = Date
       ? p.playedGenres.map((g) => String(g || "").trim()).filter(Boolean)
       : [];
 
+    const hasOrbSignal = Boolean(
+      p.usedFloatingOrb ||
+        p.floatingBubbleEnabled ||
+        p.overlayPermissionGranted ||
+        Number(p.overlayActivationCount || 0) > 0
+    );
+    const orbActivations = Math.max(0, Number(p.overlayActivationCount || 0));
+
     const existing = installMap.get(installKey);
     if (!existing) {
       installMap.set(installKey, {
@@ -484,7 +563,8 @@ export function computeBetaAnalytics(pings = [], feedbackList = [], nowMs = Date
         dates: new Set(dateKey ? [dateKey] : []),
         isReturningFlag: Boolean(p.isReturningUser),
         maxReturnDays: Number(p.returnDaysCount || 1),
-        usedFloatingOrbEver: Boolean(p.usedFloatingOrb || p.floatingBubbleEnabled),
+        usedFloatingOrbEver: hasOrbSignal,
+        maxOrbActivations: orbActivations,
         usedTripleVolumeEver: Boolean(p.usedTripleVolume),
         isLowEndDevice: Boolean(p.isLowEndDevice),
         maxSessions: Math.max(0, Number(p.sessionCount || 0)),
@@ -515,7 +595,8 @@ export function computeBetaAnalytics(pings = [], feedbackList = [], nowMs = Date
       }
       if (p.isReturningUser) existing.isReturningFlag = true;
       existing.maxReturnDays = Math.max(existing.maxReturnDays, Number(p.returnDaysCount || 1));
-      if (p.usedFloatingOrb || p.floatingBubbleEnabled) existing.usedFloatingOrbEver = true;
+      if (hasOrbSignal) existing.usedFloatingOrbEver = true;
+      existing.maxOrbActivations = Math.max(existing.maxOrbActivations, orbActivations);
       if (p.usedTripleVolume) existing.usedTripleVolumeEver = true;
       if (p.isLowEndDevice) existing.isLowEndDevice = true;
       if (p.installId && updatedAtMs >= fiveMinutesAgoMs) existing.isLiveNow = true;
@@ -559,6 +640,9 @@ export function computeBetaAnalytics(pings = [], feedbackList = [], nowMs = Date
 
   let returningUsersCount = 0;
   let orbAdoptionCount = 0;
+  let floatingBubbleEnabledCount = 0;
+  let overlayPermissionGrantedCount = 0;
+  let totalOverlayActivations = 0;
   let tripleVolumeAdoptionCount = 0;
   let offlineDownloadAdoptionCount = 0;
   let lowEndDeviceCount = 0;
@@ -616,6 +700,9 @@ export function computeBetaAnalytics(pings = [], feedbackList = [], nowMs = Date
     const isReturning = entry.isReturningFlag || entry.dates.size > 1 || entry.maxReturnDays > 1;
     if (isReturning) returningUsersCount += 1;
     if (entry.usedFloatingOrbEver) orbAdoptionCount += 1;
+    if (p.floatingBubbleEnabled) floatingBubbleEnabledCount += 1;
+    if (p.overlayPermissionGranted) overlayPermissionGrantedCount += 1;
+    totalOverlayActivations += entry.maxOrbActivations;
     if (entry.usedTripleVolumeEver) tripleVolumeAdoptionCount += 1;
     if (entry.maxDownloads > 0) offlineDownloadAdoptionCount += 1;
     if (entry.isLowEndDevice) lowEndDeviceCount += 1;
@@ -645,6 +732,9 @@ export function computeBetaAnalytics(pings = [], feedbackList = [], nowMs = Date
       activePlaySeconds: entry.totalPlayTimeSeconds,
       heartbeatCount: entry.totalHeartbeats,
       usedFloatingOrb: entry.usedFloatingOrbEver,
+      floatingBubbleEnabled: Boolean(p.floatingBubbleEnabled),
+      overlayPermissionGranted: Boolean(p.overlayPermissionGranted),
+      overlayActivationCount: entry.maxOrbActivations,
       usedTripleVolume: entry.usedTripleVolumeEver,
       downloadsCount: entry.maxDownloads,
       cachedTrackCount: entry.latestCachedTracks,
@@ -661,6 +751,16 @@ export function computeBetaAnalytics(pings = [], feedbackList = [], nowMs = Date
   }
 
   installSummaries.sort((a, b) => b.updatedAtMs - a.updatedAtMs);
+
+  let fatalCrashCount = 0;
+  let nonFatalErrorCount = 0;
+  const crashCategoryCounts = {};
+  for (const cr of crashReports) {
+    if (cr.isFatal) fatalCrashCount += 1;
+    else nonFatalErrorCount += 1;
+    const cat = String(cr.category || "uncaught_crash").trim();
+    if (cat) crashCategoryCounts[cat] = (crashCategoryCounts[cat] || 0) + 1;
+  }
 
   const ratings = feedbackList.map((f) => Number(f.rating || 0)).filter((r) => r >= 1 && r <= 5);
   const avgRating = ratings.length
@@ -702,6 +802,7 @@ export function computeBetaAnalytics(pings = [], feedbackList = [], nowMs = Date
     latestDauDate,
     latestDauCount,
     activeRightNowEstimate: liveActiveInstalls.size,
+    liveActiveLastMinuteEstimate: liveActiveLastMinuteInstalls.size,
     activeLast30mCount: live30mInstalls.size,
     returningUsersCount,
     returningInstallsCount: returningUsersCount,
@@ -729,6 +830,9 @@ export function computeBetaAnalytics(pings = [], feedbackList = [], nowMs = Date
     osBreakdown: Object.entries(osCounts).sort((a, b) => b[1] - a[1]),
     orbAdoptionCount,
     orbAdoptionRate: pct(orbAdoptionCount),
+    floatingBubbleEnabledCount,
+    overlayPermissionGrantedCount,
+    totalOverlayActivations,
     tripleVolumeAdoptionCount,
     tripleVolumeAdoptionRate: pct(tripleVolumeAdoptionCount),
     offlineDownloadAdoptionCount,
@@ -744,6 +848,10 @@ export function computeBetaAnalytics(pings = [], feedbackList = [], nowMs = Date
     totalFallbacks,
     totalQualityDrops,
     totalVolumeSuppressions,
+    totalCrashReports: crashReports.length,
+    fatalCrashCount,
+    nonFatalErrorCount,
+    crashCategoryBreakdown: Object.entries(crashCategoryCounts).sort((a, b) => b[1] - a[1]),
     feedbackCount: feedbackList.length,
     averageRating: avgRating,
     usefulnessBreakdown,

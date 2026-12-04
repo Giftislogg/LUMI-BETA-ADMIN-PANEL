@@ -18,7 +18,7 @@
       <div class="brand-text-wrap">
         <span class="brand-name">
           LUMI
-          <span class="beta-badge">BETA v0.3.2 &bull; CODE 32</span>
+          <span class="beta-badge">BETA v0.3.5 &bull; CODE 35</span>
         </span>
         <span class="brand-sub">Admin Cockpit &bull; Live Firestore Telemetry</span>
       </div>
@@ -37,7 +37,7 @@
 
   <section id="authGate" class="auth-gate">
     <div class="gate-card">
-      <span class="gate-badge">LUMI v0.3.2 Admin Cockpit</span>
+      <span class="gate-badge">LUMI v0.3.5 Admin Cockpit</span>
       <h1>Admin Access Required</h1>
       <p>Sign in with your verified Google account to view live tester telemetry, Taste Pulse data, feedback reviews, and remote beta controls.</p>
       <div class="admin-email">Authorized admin: <strong>inammdletye1@gmail.com</strong></div>
@@ -52,6 +52,7 @@
       <button type="button" class="tab-btn" data-tab="intelligence">Genres, Versions &amp; Devices</button>
       <button type="button" class="tab-btn" data-tab="control">Remote Control</button>
       <button type="button" class="tab-btn" data-tab="feedback">Feedback Inbox</button>
+      <button type="button" class="tab-btn" data-tab="crashes">Crash Logs (<span id="tabCrashCount">0</span>)</button>
     </nav>
 
     <!-- TAB 1: OVERVIEW & RETENTION -->
@@ -85,7 +86,7 @@
             <span class="live-dot pulsing"></span>
           </div>
           <div class="kpi-value" id="metricActiveNow">0</div>
-          <div class="kpi-sub" id="metricHeartbeatsSub">0 live 90s heartbeats recorded</div>
+          <div class="kpi-sub" id="metricHeartbeatsSub">0 in 1m &bull; 0 in 30m &bull; 0 live 90s heartbeats</div>
         </div>
 
         <div class="kpi-card">
@@ -162,6 +163,42 @@
           <div class="health-chip-label">Fallbacks / Quality Drops</div>
           <div class="health-chip-sub" id="metricPlaybackHealthSub">0 vol suppressions</div>
         </div>
+        <div class="health-chip-card">
+          <div class="health-chip-val red" id="metricCrashReports">0</div>
+          <div class="health-chip-label">Crash &amp; Error Logs</div>
+          <div class="health-chip-sub" id="metricCrashesSub">0 fatal &bull; 0 non-fatal</div>
+        </div>
+      </div>
+
+      <div class="card" style="margin-bottom:1.35rem;">
+        <div class="section-heading-row" style="margin-bottom:0.85rem;">
+          <div>
+            <h2>Floating Orb Monitoring (<code>v0.3.5</code>)</h2>
+            <p class="subtitle" style="margin-bottom:0;">Tracks Floating Bubble usage, Android system overlay permission grants, and orb activation counts.</p>
+          </div>
+        </div>
+        <div class="orb-grid">
+          <div class="orb-stat-box">
+            <div class="orb-stat-val" id="orbAdoptionCount">0</div>
+            <div class="orb-stat-label">Overall Orb Adoption</div>
+            <div class="orb-stat-sub" id="orbAdoptionSub">0% of 0 installs</div>
+          </div>
+          <div class="orb-stat-box">
+            <div class="orb-stat-val" id="orbBubbleEnabledCount">0</div>
+            <div class="orb-stat-label">Bubble Enabled</div>
+            <div class="orb-stat-sub" id="orbBubbleEnabledSub">0% currently active</div>
+          </div>
+          <div class="orb-stat-box">
+            <div class="orb-stat-val blue" id="orbOverlayPermCount">0</div>
+            <div class="orb-stat-label">Overlay Permission Granted</div>
+            <div class="orb-stat-sub" id="orbOverlayPermSub">0% granted</div>
+          </div>
+          <div class="orb-stat-box">
+            <div class="orb-stat-val" id="orbTotalActivations">0</div>
+            <div class="orb-stat-label">Total Orb Activations</div>
+            <div class="orb-stat-sub" id="orbTotalActivationsSub">Cumulative trigger count</div>
+          </div>
+        </div>
       </div>
 
       <div class="chart-grid">
@@ -199,7 +236,7 @@
       <div class="chart-grid">
         <div class="card chart-card">
           <h3>App Version Rollout (<code>appVersion</code>)</h3>
-          <p class="subtitle">Track adoption of <code>v0.3.2 (32)</code> vs older builds.</p>
+          <p class="subtitle">Track adoption of <code>v0.3.5 (35)</code> vs older builds.</p>
           <div id="versionRolloutList" class="bar-list"></div>
         </div>
 
@@ -331,8 +368,9 @@
               <div class="preset-chips" style="margin-top:0.55rem;margin-bottom:0;">
                 <button type="button" class="preset-chip" data-minver="0">0 = All builds</button>
                 <button type="button" class="preset-chip" data-minver="20">20 = Lock v0.1.9 &amp; older</button>
-                <button type="button" class="preset-chip" data-minver="32">32 = Allow v0.3.2+</button>
-                <button type="button" class="preset-chip" data-minver="33">33 = Lock v0.3.2 &amp; older</button>
+                <button type="button" class="preset-chip" data-minver="32">32 = Lock &lt; v0.3.2</button>
+                <button type="button" class="preset-chip" data-minver="35">35 = Allow v0.3.5+</button>
+                <button type="button" class="preset-chip" data-minver="36">36 = Lock v0.3.5 &amp; older</button>
               </div>
             </div>
 
@@ -450,10 +488,66 @@
         <div id="feedbackCardsGrid" class="feedback-cards-grid"></div>
       </div>
     </section>
+
+    <!-- TAB 5: CRASH & DEBUG LOG INBOX -->
+    <section id="tab-crashes" class="tab-panel">
+      <div class="analytics-toolbar">
+        <div>
+          <h2>Crash &amp; Debug Log Inbox</h2>
+          <p class="analytics-meta" id="crashMeta">Live subscription to <code>beta_crash_reports</code> from Lumi Android.</p>
+        </div>
+        <div class="toolbar-actions">
+          <button type="button" class="btn btn-primary btn-small" id="refreshCrashReports">Sync Crashes</button>
+          <button type="button" class="btn btn-danger btn-small" id="clearCrashReportsBtn">Clear All</button>
+        </div>
+      </div>
+
+      <div class="feedback-summary">
+        <div class="summary-item">
+          <div class="summary-value" id="crashTotalCount">0</div>
+          <div class="summary-label">Total Reports</div>
+        </div>
+        <div class="summary-item">
+          <div class="summary-value" style="color:var(--error-red);" id="crashFatalCount">0</div>
+          <div class="summary-label">Fatal Crashes</div>
+        </div>
+        <div class="summary-item">
+          <div class="summary-value" style="color:var(--streak-orange);" id="crashNonFatalCount">0</div>
+          <div class="summary-label">Non-Fatal Errors</div>
+        </div>
+        <div class="summary-item">
+          <div class="summary-value" style="color:var(--gem-blue);" id="crashAffectedDevices">0</div>
+          <div class="summary-label">Affected Devices</div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>Error Categories</h3>
+        <div id="crashCategoriesCloud" class="pill-cloud"></div>
+      </div>
+
+      <div class="card">
+        <div class="feedback-filter-bar">
+          <div style="display:flex;flex-wrap:wrap;gap:0.65rem;">
+            <select id="crashSeverityFilter" class="input" style="max-width:190px;">
+              <option value="all">All Severities</option>
+              <option value="fatal">Fatal Only</option>
+              <option value="nonfatal">Non-Fatal Only</option>
+            </select>
+            <select id="crashCategoryFilter" class="input" style="max-width:220px;">
+              <option value="all">All Categories</option>
+            </select>
+          </div>
+          <input type="search" id="crashSearchInput" class="analytics-search" placeholder="Search error type, message, stack trace, or device..." />
+        </div>
+        <div id="crashStatus" class="status-msg"></div>
+        <div id="crashCardsGrid" class="crash-cards-grid"></div>
+      </div>
+    </section>
   </main>
 
   <footer class="app-footer">
-    <p>LUMI Beta Admin Panel V2 &bull; Synced to <code>v0.3.2 (32)</code> &bull; Firestore DB <code>ai-studio-android-lumi-6c0bf2ea-20fa-41fb-b7da-e89eeb10fc37</code></p>
+    <p>LUMI Beta Admin Panel V2 &bull; Synced to <code>v0.3.5 (35)</code> &bull; Firestore DB <code>ai-studio-android-lumi-6c0bf2ea-20fa-41fb-b7da-e89eeb10fc37</code></p>
   </footer>
 
   <script type="module">
@@ -470,6 +564,10 @@
       fetchBetaFeedback,
       subscribeBetaFeedback,
       deleteBetaFeedback,
+      fetchCrashReports,
+      subscribeCrashReports,
+      deleteCrashReport,
+      clearAllCrashReports,
       clearAllDailyPings,
       clearAllBetaFeedback,
       fetchTasteGroupPulse,
@@ -488,8 +586,10 @@
     let unsubControl = null;
     let unsubPings = null;
     let unsubFeedback = null;
+    let unsubCrashes = null;
     let latestPings = [];
     let latestFeedback = [];
+    let latestCrashReports = [];
     let latestAnalytics = null;
 
     // Theme Toggle (Dark Lemonish Default + Light Lemonish)
@@ -535,6 +635,7 @@
       if (unsubControl) { unsubControl(); unsubControl = null; }
       if (unsubPings) { unsubPings(); unsubPings = null; }
       if (unsubFeedback) { unsubFeedback(); unsubFeedback = null; }
+      if (unsubCrashes) { unsubCrashes(); unsubCrashes = null; }
     }
 
     function updateAuthUI(user) {
@@ -650,6 +751,17 @@
         500
       );
 
+      unsubCrashes = subscribeCrashReports(
+        (reports) => {
+          latestCrashReports = reports;
+          clearStatus(crashStatus);
+          recomputeAndRenderAnalytics();
+          renderCrashReportsInbox();
+        },
+        (err) => showStatus(crashStatus, 'Crash stream error: ' + err.message, 'error'),
+        250
+      );
+
       // Refresh live 5m active window & load default Taste Pulse
       loadTastePulse('global');
       markSyncedNow();
@@ -696,12 +808,26 @@
         clearStatus(analyticsStatus);
       }
       try {
-        const [pings, fb] = await Promise.all([fetchDailyPings(2000), fetchBetaFeedback(500)]);
-        latestPings = pings;
-        latestFeedback = fb;
+        const [pingsRes, fbRes, crashRes] = await Promise.allSettled([
+          fetchDailyPings(2000),
+          fetchBetaFeedback(500),
+          fetchCrashReports(250),
+        ]);
+        if (pingsRes.status === 'rejected') throw pingsRes.reason;
+        if (fbRes.status === 'rejected') throw fbRes.reason;
+
+        latestPings = pingsRes.value;
+        latestFeedback = fbRes.value;
+        if (crashRes.status === 'fulfilled') {
+          latestCrashReports = crashRes.value;
+          clearStatus(crashStatus);
+        } else if (manual) {
+          showStatus(crashStatus, 'Crash sync note: ' + (crashRes.reason?.message || 'Permission error'), 'error');
+        }
         markSyncedNow();
         recomputeAndRenderAnalytics();
         renderFeedbackInbox();
+        renderCrashReportsInbox();
       } catch (err) {
         if (manual) {
           showStatus(analyticsStatus, 'Sync failed: ' + (err?.message || 'Unknown error'), 'error');
@@ -776,7 +902,7 @@
     });
 
     function recomputeAndRenderAnalytics() {
-      const a = computeBetaAnalytics(latestPings, latestFeedback, Date.now());
+      const a = computeBetaAnalytics(latestPings, latestFeedback, latestCrashReports, Date.now());
       latestAnalytics = a;
       const total = a.totalUniqueInstalls;
 
@@ -787,7 +913,7 @@
       analyticsMeta.textContent = `Live from ${a.totalPingsCount} daily ping doc(s) across ${total} unique install(s) • Latest ping: ${latestPingStr} • Synced ${lastSyncedLabel}`;
 
       document.getElementById('metricActiveNow').textContent = a.activeRightNowEstimate;
-      document.getElementById('metricHeartbeatsSub').textContent = `${a.activeLast30mCount} in 30m • ${a.totalHeartbeats} 90s heartbeats • Last ping: ${a.latestPingAgeLabel}`;
+      document.getElementById('metricHeartbeatsSub').textContent = `${a.liveActiveLastMinuteEstimate} in 1m • ${a.activeLast30mCount} in 30m • ${a.totalHeartbeats} 90s heartbeats • Last ping: ${a.latestPingAgeLabel}`;
 
       document.getElementById('metricDauToday').textContent = a.activeTodayCount;
       document.getElementById('metricDauLatestSub').textContent = a.latestDauDate
@@ -829,9 +955,22 @@
       document.getElementById('metricFallbacksDrops').textContent = `${a.totalFallbacks} / ${a.totalQualityDrops}`;
       document.getElementById('metricPlaybackHealthSub').textContent = `${a.totalVolumeSuppressions} vol suppressions`;
 
+      document.getElementById('metricCrashReports').textContent = a.totalCrashReports;
+      document.getElementById('metricCrashesSub').textContent = `${a.fatalCrashCount} fatal • ${a.nonFatalErrorCount} non-fatal`;
+      document.getElementById('tabCrashCount').textContent = a.totalCrashReports;
+
+      const pctOf = (count) => (total > 0 ? Number(((count / total) * 100).toFixed(1)) : 0);
+      document.getElementById('orbAdoptionCount').textContent = a.orbAdoptionCount;
+      document.getElementById('orbAdoptionSub').textContent = `${a.orbAdoptionRate}% of ${total} installs`;
+      document.getElementById('orbBubbleEnabledCount').textContent = a.floatingBubbleEnabledCount;
+      document.getElementById('orbBubbleEnabledSub').textContent = `${pctOf(a.floatingBubbleEnabledCount)}% currently active`;
+      document.getElementById('orbOverlayPermCount').textContent = a.overlayPermissionGrantedCount;
+      document.getElementById('orbOverlayPermSub').textContent = `${pctOf(a.overlayPermissionGrantedCount)}% granted`;
+      document.getElementById('orbTotalActivations').textContent = a.totalOverlayActivations;
+
       renderDAUChart(a.dailyActiveUsers);
       renderAdoptionChart(a);
-      renderBarList('playedGenresList', a.topPlayedGenres, 'No played genres logged yet (v0.3.2 sends playedGenres).', 'lemon');
+      renderBarList('playedGenresList', a.topPlayedGenres, 'No played genres logged yet (v0.3.5 sends playedGenres).', 'lemon');
       renderFavoriteGenresCloud(a.topFavoriteGenres);
       renderBarList('versionRolloutList', a.versionBreakdown, 'No version telemetry logged yet.', 'blue');
       renderOSChart(a.osBreakdown);
@@ -929,7 +1068,10 @@
         const signals = [];
         if (s.isLiveNow) signals.push('<span class="badge-feature on">Live</span>');
         if (s.isReturning) signals.push('<span class="badge-feature blue">Returning</span>');
-        if (s.usedFloatingOrb) signals.push('<span class="badge-feature on">Bubble</span>');
+        if (s.floatingBubbleEnabled) signals.push('<span class="badge-feature on">Bubble On</span>');
+        else if (s.usedFloatingOrb) signals.push('<span class="badge-feature on">Bubble</span>');
+        if (s.overlayPermissionGranted) signals.push('<span class="badge-feature blue">Overlay OK</span>');
+        if (s.overlayActivationCount > 0) signals.push(`<span class="badge-feature on">Orb ×${s.overlayActivationCount}</span>`);
         if (s.usedTripleVolume) signals.push('<span class="badge-feature on">3x Vol</span>');
         if (s.isLowEndDevice) signals.push('<span class="badge-feature warn">Low-End</span>');
 
@@ -1337,14 +1479,14 @@
       lockBetaBtn.disabled = true;
       lockBetaBtn.textContent = 'Locking Beta...';
       try {
-        const minVer = Number(ctrlMinVersion.value) > 0 ? Number(ctrlMinVersion.value) : 33;
+        const minVer = Number(ctrlMinVersion.value) > 0 ? Number(ctrlMinVersion.value) : 36;
         await triggerEndOfBetaLock({
           redirectUrl: ctrlRedirectUrl.value.trim(),
           title: ctrlTitle.value.trim() || 'Final Release Available',
           message:
             ctrlMessage.value.trim() ||
-            'Thank you for using LUMI. This test version has concluded — get the latest release here.',
-          buttonText: ctrlButtonText.value.trim() || 'Get Final Release',
+            'Thank you for using LUMI. This beta test version has concluded — get the official release here.',
+          buttonText: ctrlButtonText.value.trim() || 'Get Official Release',
           minSupportedVersionCode: minVer,
         });
         showStatus(publishStatus, `End-of-Beta hard lock activated (versionCode < ${minVer}).`, 'success');
@@ -1414,7 +1556,7 @@
     });
 
     function renderFeedbackInbox() {
-      const a = computeBetaAnalytics(latestPings, latestFeedback, Date.now());
+      const a = computeBetaAnalytics(latestPings, latestFeedback, latestCrashReports, Date.now());
       document.getElementById('fbAvgRating').textContent = a.averageRating ? `${a.averageRating} ★` : '-';
       document.getElementById('fbTotalReviews').textContent = a.feedbackCount;
       document.getElementById('fbVeryUseful').textContent = a.usefulnessBreakdown.very_useful;
@@ -1532,6 +1674,208 @@
 
     feedbackUsefulnessFilter.addEventListener('change', renderFeedbackInbox);
     feedbackSearchInput.addEventListener('input', renderFeedbackInbox);
+
+    // ===== CRASH & DEBUG LOG INBOX (v0.3.5) =====
+    const crashSeverityFilter = document.getElementById('crashSeverityFilter');
+    const crashCategoryFilter = document.getElementById('crashCategoryFilter');
+    const crashSearchInput = document.getElementById('crashSearchInput');
+    const crashStatus = document.getElementById('crashStatus');
+    const crashCardsGrid = document.getElementById('crashCardsGrid');
+    const refreshCrashReportsBtn = document.getElementById('refreshCrashReports');
+    const clearCrashReportsBtn = document.getElementById('clearCrashReportsBtn');
+
+    refreshCrashReportsBtn.addEventListener('click', async () => {
+      refreshCrashReportsBtn.disabled = true;
+      refreshCrashReportsBtn.textContent = 'Syncing...';
+      clearStatus(crashStatus);
+      try {
+        latestCrashReports = await fetchCrashReports(250);
+        markSyncedNow();
+        recomputeAndRenderAnalytics();
+        renderCrashReportsInbox();
+      } catch (err) {
+        showStatus(crashStatus, 'Crash sync failed: ' + (err?.message || 'Unknown error'), 'error');
+      } finally {
+        refreshCrashReportsBtn.disabled = false;
+        refreshCrashReportsBtn.textContent = 'Sync Crashes';
+      }
+    });
+
+    clearCrashReportsBtn.addEventListener('click', async () => {
+      clearStatus(crashStatus);
+      if (clearCrashReportsBtn.dataset.confirm !== 'true') {
+        clearCrashReportsBtn.dataset.confirm = 'true';
+        clearCrashReportsBtn.textContent = 'Confirm Clear?';
+        setTimeout(() => {
+          if (clearCrashReportsBtn.isConnected && clearCrashReportsBtn.dataset.confirm === 'true') {
+            delete clearCrashReportsBtn.dataset.confirm;
+            clearCrashReportsBtn.textContent = 'Clear All';
+          }
+        }, 4000);
+        return;
+      }
+
+      delete clearCrashReportsBtn.dataset.confirm;
+      clearCrashReportsBtn.disabled = true;
+      clearCrashReportsBtn.textContent = 'Clearing...';
+      try {
+        const deleted = await clearAllCrashReports();
+        latestCrashReports = [];
+        markSyncedNow();
+        recomputeAndRenderAnalytics();
+        renderCrashReportsInbox();
+        showStatus(crashStatus, `Cleared ${deleted} crash report(s) from Firestore.`, 'success');
+      } catch (err) {
+        showStatus(crashStatus, 'Clear crashes failed: ' + (err?.message || 'Unknown error'), 'error');
+      } finally {
+        clearCrashReportsBtn.disabled = false;
+        clearCrashReportsBtn.textContent = 'Clear All';
+      }
+    });
+
+    function renderCrashReportsInbox() {
+      const a = computeBetaAnalytics(latestPings, latestFeedback, latestCrashReports, Date.now());
+      const uniqueDevices = new Set(latestCrashReports.map((r) => r.installId || r.deviceName || r.id)).size;
+
+      document.getElementById('crashTotalCount').textContent = a.totalCrashReports;
+      document.getElementById('crashFatalCount').textContent = a.fatalCrashCount;
+      document.getElementById('crashNonFatalCount').textContent = a.nonFatalErrorCount;
+      document.getElementById('crashAffectedDevices').textContent = uniqueDevices;
+      document.getElementById('tabCrashCount').textContent = a.totalCrashReports;
+
+      const categoriesCloud = document.getElementById('crashCategoriesCloud');
+      categoriesCloud.innerHTML = '';
+      if (!a.crashCategoryBreakdown.length) {
+        categoriesCloud.innerHTML = '<div class="empty-state" style="width:100%;">No crash or debug error logs recorded yet.</div>';
+      } else {
+        a.crashCategoryBreakdown.forEach(([cat, count], idx) => {
+          const pill = document.createElement('span');
+          pill.className = 'rank-pill' + (idx === 0 ? ' top' : '');
+          pill.innerHTML = `${escapeHtml(cat)} <span class="rank-pill-count">${count}</span>`;
+          categoriesCloud.appendChild(pill);
+        });
+      }
+
+      const prevCat = crashCategoryFilter.value || 'all';
+      crashCategoryFilter.innerHTML = '<option value="all">All Categories</option>';
+      a.crashCategoryBreakdown.forEach(([cat, count]) => {
+        const opt = document.createElement('option');
+        opt.value = cat;
+        opt.textContent = `${cat} (${count})`;
+        crashCategoryFilter.appendChild(opt);
+      });
+      if ([...crashCategoryFilter.options].some((o) => o.value === prevCat)) {
+        crashCategoryFilter.value = prevCat;
+      }
+
+      const sevFilter = crashSeverityFilter.value;
+      const catFilter = crashCategoryFilter.value;
+      const q = (crashSearchInput.value || '').trim().toLowerCase();
+
+      const filtered = latestCrashReports.filter((cr) => {
+        if (sevFilter === 'fatal' && !cr.isFatal) return false;
+        if (sevFilter === 'nonfatal' && cr.isFatal) return false;
+        if (catFilter !== 'all' && String(cr.category || 'uncaught_crash') !== catFilter) return false;
+        if (!q) return true;
+        const haystack = [
+          cr.errorType || '',
+          cr.category || '',
+          cr.message || '',
+          cr.stackTrace || '',
+          cr.deviceName || '',
+          cr.androidVersion || '',
+          cr.appVersion || '',
+          cr.screen || '',
+          ...(Array.isArray(cr.breadcrumbs) ? cr.breadcrumbs : []),
+        ]
+          .join(' ')
+          .toLowerCase();
+        return haystack.includes(q);
+      });
+
+      crashCardsGrid.innerHTML = '';
+      if (!filtered.length) {
+        crashCardsGrid.innerHTML = '<div class="empty-state">No crash reports match the current filter.</div>';
+        return;
+      }
+
+      filtered.forEach((cr) => {
+        const createdMs = toMillis(cr.createdAt);
+        const timeStr = createdMs
+          ? `${new Date(createdMs).toLocaleString()} (${formatRelativeTime(createdMs)})`
+          : 'Unknown time';
+        const isFatal = Boolean(cr.isFatal);
+        const breadcrumbs = Array.isArray(cr.breadcrumbs) ? cr.breadcrumbs.filter(Boolean) : [];
+        const stackTrace = String(cr.stackTrace || '').trim();
+
+        const card = document.createElement('article');
+        card.className = 'crash-card' + (isFatal ? ' fatal' : '');
+        card.innerHTML = `
+          <div class="crash-header">
+            <div class="crash-title-row">
+              <span class="badge-feature ${isFatal ? 'err' : 'warn'}">${isFatal ? 'FATAL' : 'NON-FATAL'}</span>
+              <span class="crash-error-type">${escapeHtml(cr.errorType || 'Throwable')}</span>
+              <span class="badge-feature blue">${escapeHtml(cr.category || 'uncaught_crash')}</span>
+              ${cr.screen ? `<span class="badge-feature on">Screen: ${escapeHtml(cr.screen)}</span>` : ''}
+              ${cr.isLowEndDevice ? '<span class="badge-feature warn">Low-End</span>' : ''}
+            </div>
+            <button type="button" class="btn btn-danger btn-small" data-delete-crash="${escapeHtml(cr.id)}">Delete</button>
+          </div>
+          <div class="crash-message">${escapeHtml(cr.message || 'No error message captured.')}</div>
+          <div class="feedback-meta-row">
+            <span class="device-badge">${escapeHtml(cr.deviceName || 'Unknown Device')}</span>
+            <span class="os-badge">${escapeHtml(cr.androidVersion || 'Unknown Android')}</span>
+            ${cr.appVersion ? `<span class="badge-feature blue">v${escapeHtml(String(cr.appVersion))}${cr.appVersionCode != null ? ` (${escapeHtml(String(cr.appVersionCode))})` : ''}</span>` : ''}
+            <span style="font-size:0.76rem;color:var(--dim);margin-left:auto;">${escapeHtml(timeStr)}</span>
+          </div>
+          ${
+            breadcrumbs.length
+              ? `<div class="breadcrumbs-box">${breadcrumbs
+                  .map((b) => `<span class="breadcrumb-step">${escapeHtml(String(b))}</span>`)
+                  .join('')}</div>`
+              : ''
+          }
+          ${
+            stackTrace
+              ? `<details class="crash-details"><summary>Stack Trace</summary><pre class="crash-stack">${escapeHtml(stackTrace)}</pre></details>`
+              : ''
+          }
+        `;
+        crashCardsGrid.appendChild(card);
+      });
+
+      crashCardsGrid.querySelectorAll('button[data-delete-crash]').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          const id = btn.dataset.deleteCrash;
+          if (btn.dataset.confirm !== 'true') {
+            btn.dataset.confirm = 'true';
+            btn.textContent = 'Confirm?';
+            setTimeout(() => {
+              if (btn.isConnected && btn.dataset.confirm === 'true') {
+                delete btn.dataset.confirm;
+                btn.textContent = 'Delete';
+              }
+            }, 3000);
+            return;
+          }
+          btn.disabled = true;
+          try {
+            await deleteCrashReport(id);
+            showStatus(crashStatus, 'Crash report deleted.', 'success');
+            setTimeout(() => clearStatus(crashStatus), 3000);
+          } catch (err) {
+            btn.disabled = false;
+            delete btn.dataset.confirm;
+            btn.textContent = 'Delete';
+            showStatus(crashStatus, 'Delete failed: ' + (err?.message || 'Unknown error'), 'error');
+          }
+        });
+      });
+    }
+
+    crashSeverityFilter.addEventListener('change', renderCrashReportsInbox);
+    crashCategoryFilter.addEventListener('change', renderCrashReportsInbox);
+    crashSearchInput.addEventListener('input', renderCrashReportsInbox);
 
     function escapeHtml(text) {
       if (text == null) return '';
